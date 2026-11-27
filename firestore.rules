@@ -1,0 +1,154 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeStr(t) {
+      return t is string && t.size() == 5 && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidWorkspaceSettings(data, settingId) {
+      return data.keys().hasAll([
+          'workspaceId', 'morningNotifyEnabled', 'morningNotifyTime',
+          'lineFormat', 'lineHeader', 'lineFooter', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'morningNotifyEnabled', 'morningNotifyTime',
+          'lineFormat', 'lineHeader', 'lineFooter', 'createdAt', 'updatedAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == 'default' && settingId == 'default'
+        && data.morningNotifyEnabled is bool
+        && isValidTimeStr(data.morningNotifyTime)
+        && data.lineFormat in ['standard', 'table', 'compact']
+        && data.lineHeader is string && data.lineHeader.size() <= 120
+        && data.lineFooter is string && data.lineFooter.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExecutive(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'firstName', 'lastName', 'position',
+          'defaultRemark', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'firstName', 'lastName', 'position',
+          'defaultRemark', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == 'default'
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 100
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 100
+        && data.position is string && data.position.size() >= 1 && data.position.size() <= 100
+        && data.defaultRemark is string && data.defaultRemark.size() >= 1 && data.defaultRemark.size() <= 200
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEntryItem(item) {
+      return item is map
+        && item.keys().hasAll(['order', 'firstName', 'lastName', 'position', 'remark'])
+        && item.keys().hasOnly(['order', 'firstName', 'lastName', 'position', 'remark'])
+        && item.order is int && item.order >= 1 && item.order <= 100
+        && item.firstName is string && item.firstName.size() >= 1 && item.firstName.size() <= 100
+        && item.lastName is string && item.lastName.size() >= 0 && item.lastName.size() <= 100
+        && item.position is string && item.position.size() >= 1 && item.position.size() <= 100
+        && item.remark is string && item.remark.size() >= 1 && item.remark.size() <= 200;
+    }
+
+    function isValidDailyRoster(data, dateId) {
+      return data.keys().hasAll([
+          'workspaceId', 'date', 'entries', 'dayNote', 'copiedToLineAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'date', 'entries', 'dayNote', 'copiedToLineAt', 'createdAt', 'updatedAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == 'default'
+        && isValidDateStr(data.date)
+        && data.date == dateId
+        && data.entries is list && data.entries.size() <= 30
+        && (data.entries.size() == 0 || isValidEntryItem(data.entries[0]))
+        && data.dayNote is string && data.dayNote.size() <= 500
+        && data.copiedToLineAt is string && data.copiedToLineAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /settings/{settingId} {
+      allow list: if false;
+      allow get: if isValidId(settingId) && settingId == 'default';
+      allow create: if isValidId(settingId)
+        && isValidWorkspaceSettings(incoming(), settingId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isValidWorkspaceSettings(incoming(), settingId)
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'morningNotifyEnabled', 'morningNotifyTime', 'lineFormat',
+          'lineHeader', 'lineFooter', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /executives/{execId} {
+      allow list: if resource.data.workspaceId == 'default';
+      allow get: if isValidId(execId) && resource.data.workspaceId == 'default';
+      allow create: if isValidId(execId)
+        && isValidExecutive(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(execId)
+        && isValidExecutive(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'firstName', 'lastName', 'position', 'defaultRemark', 'sortOrder', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isValidId(execId) && existing().workspaceId == 'default';
+    }
+
+    match /dailyRosters/{dateId} {
+      allow list: if resource.data.workspaceId == 'default';
+      allow get: if isValidDateStr(dateId) && resource.data.workspaceId == 'default';
+      allow create: if isValidDateStr(dateId)
+        && isValidDailyRoster(incoming(), dateId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDateStr(dateId)
+        && isValidDailyRoster(incoming(), dateId)
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().date == existing().date
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'dayNote', 'copiedToLineAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['copiedToLineAt', 'updatedAt'])
+        );
+      allow delete: if isValidDateStr(dateId) && existing().workspaceId == 'default';
+    }
+  }
+}

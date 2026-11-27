@@ -1,0 +1,188 @@
+{
+  "entities": {
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Shared workspace settings for morning notifications and LINE message formatting",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "morningNotifyEnabled": {
+          "type": "boolean"
+        },
+        "morningNotifyTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "lineFormat": {
+          "type": "string",
+          "enum": ["standard", "table", "compact"]
+        },
+        "lineHeader": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "lineFooter": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "workspaceId",
+        "morningNotifyEnabled",
+        "morningNotifyTime",
+        "lineFormat",
+        "lineHeader",
+        "lineFooter",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Executive": {
+      "title": "Executive",
+      "description": "Master executive roster member for quick daily attendance loading",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "firstName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "lastName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "position": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "defaultRemark": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "workspaceId",
+        "firstName",
+        "lastName",
+        "position",
+        "defaultRemark",
+        "sortOrder",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyRoster": {
+      "title": "DailyRoster",
+      "description": "Daily executive attendance table for a specific calendar date",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "entries": {
+          "type": "array",
+          "description": "Bounded list (max 30) of daily attendance rows {order, firstName, lastName, position, remark}"
+        },
+        "dayNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "copiedToLineAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "workspaceId",
+        "date",
+        "entries",
+        "dayNote",
+        "copiedToLineAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/WorkspaceSettings"
+      },
+      "description": "Workspace notification and LINE export settings (no PII stored)"
+    },
+    "/executives/{execId}": {
+      "schema": {
+        "$ref": "#/entities/Executive"
+      },
+      "description": "Master list of executives in the shared roster"
+    },
+    "/dailyRosters/{dateId}": {
+      "schema": {
+        "$ref": "#/entities/DailyRoster"
+      },
+      "description": "Daily attendance records keyed by YYYY-MM-DD"
+    }
+  }
+}

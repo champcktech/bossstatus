@@ -1,0 +1,662 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  Bell,
+  CalendarDays,
+  Check,
+  ClipboardList,
+  Copy,
+  Settings,
+  Users,
+  X,
+} from 'lucide-react';
+import { CalendarMonthGrid } from './components/CalendarMonthGrid';
+import { DailyRosterPanel } from './components/DailyRosterPanel';
+import { MasterRosterView } from './components/MasterRosterView';
+import { NotificationSettingsView } from './components/NotificationSettingsView';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { useMorningNotification } from './hooks/useMorningNotification';
+import { db, handleFirestoreError, OperationType } from './lib/firebase';
+import {
+  formatLineMessage,
+  formatThaiFullDate,
+  getBangkokTodayISO,
+} from './lib/thaiCalendar';
+import {
+  FIELD_LIMITS,
+  INITIAL_EXECUTIVES_SEED,
+  sanitizeEntries,
+  type DailyRosterDoc,
+  type ExecutiveDoc,
+  type LineFormat,
+  type RosterEntry,
+  type WorkspaceSettingsDoc,
+} from './types/roster';
+
+type ActiveTab = 'calendar' | 'daily' | 'executives' | 'settings';
+
+const WORKSPACE_ID = 'default';
+
+export default function App() {
+  const [settings, setSettings] = useState<WorkspaceSettingsDoc | null>(null);
+  const [executives, setExecutives] = useState<ExecutiveDoc[]>([]);
+  const [rostersByDate, setRostersByDate] = useState<Record<string, DailyRosterDoc>>({});
+  const [dataLoading, setDataLoading] = useState(true);
+
+  const todayISO = getBangkokTodayISO();
+  const [initialYear, initialMonth] = todayISO.split('-').map(Number);
+
+  const [viewYear, setViewYear] = useState<number>(initialYear);
+  const [viewMonth, setViewMonth] = useState<number>(initialMonth - 1);
+  const [selectedDate, setSelectedDate] = useState<string>(todayISO);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('calendar');
+  const [copiedDateFeedback, setCopiedDateFeedback] = useState<string | null>(null);
+
+  // Bootstrap shared workspace settings & initial seed data on first load
+  useEffect(() => {
+    let cancelled = false;
+
+    const bootstrapWorkspace = async () => {
+      const settingsRef = doc(db, 'settings', WORKSPACE_ID);
+      try {
+        const snap = await getDoc(settingsRef);
+        if (!snap.exists()) {
+          await setDoc(settingsRef, {
+            workspaceId: WORKSPACE_ID,
+            morningNotifyEnabled: true,
+            morningNotifyTime: '07:30',
+            lineFormat: 'standard',
+            lineHeader: '📋 รายงานการปฏิบัติงานผู้บริหาร',
+            lineFooter: '',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          const execCol = collection(db, 'executives');
+          await Promise.all(
+            INITIAL_EXECUTIVES_SEED.map((item) =>
+              addDoc(execCol, {
+                workspaceId: WORKSPACE_ID,
+                ...item,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              })
+            )
+          );
+
+          const sampleDate = '2026-11-27';
+          const sampleRosterRef = doc(db, 'dailyRosters', sampleDate);
+          const sampleSnap = await getDoc(sampleRosterRef);
+          if (!sampleSnap.exists()) {
+            await setDoc(sampleRosterRef, {
+              workspaceId: WORKSPACE_ID,
+              date: sampleDate,
+              entries: INITIAL_EXECUTIVES_SEED.map((item, idx) => ({
+                order: idx + 1,
+                firstName: item.firstName,
+                lastName: item.lastName,
+                position: item.position,
+                remark: item.defaultRemark,
+              })),
+              dayNote: '',
+              copiedToLineAt: '',
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      } catch (error) {
+        if (!cancelled) {
+          handleFirestoreError(error, OperationType.WRITE, `settings/${WORKSPACE_ID}`);
+        }
+      }
+    };
+
+    void bootstrapWorkspace();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Attach real-time Firestore listeners immediately (no login required)
+  useEffect(() => {
+    const settingsPath = `settings/${WORKSPACE_ID}`;
+    const unsubSettings = onSnapshot(
+      doc(db, 'settings', WORKSPACE_ID),
+      (snap) => {
+        if (snap.exists()) {
+          setSettings(snap.data() as WorkspaceSettingsDoc);
+        }
+        setDataLoading(false);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, settingsPath);
+      }
+    );
+
+    const execPath = 'executives';
+    const execQuery = query(
+      collection(db, 'executives'),
+      where('workspaceId', '==', WORKSPACE_ID)
+    );
+    const unsubExec = onSnapshot(
+      execQuery,
+      (snap) => {
+        const list: ExecutiveDoc[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ExecutiveDoc, 'id'>),
+        }));
+        list.sort((a, b) => a.sortOrder - b.sortOrder);
+        setExecutives(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, execPath);
+      }
+    );
+
+    const rosterPath = 'dailyRosters';
+    const rosterQuery = query(
+      collection(db, 'dailyRosters'),
+      where('workspaceId', '==', WORKSPACE_ID)
+    );
+    const unsubRosters = onSnapshot(
+      rosterQuery,
+      (snap) => {
+        const map: Record<string, DailyRosterDoc> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data() as DailyRosterDoc;
+          map[data.date] = data;
+        });
+        setRostersByDate(map);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, rosterPath);
+      }
+    );
+
+    return () => {
+      unsubSettings();
+      unsubExec();
+      unsubRosters();
+    };
+  }, []);
+
+  const effectiveSettings: WorkspaceSettingsDoc = useMemo(
+    () =>
+      settings ?? {
+        workspaceId: WORKSPACE_ID,
+        morningNotifyEnabled: true,
+        morningNotifyTime: '07:30',
+        lineFormat: 'standard',
+        lineHeader: '📋 รายงานการปฏิบัติงานผู้บริหาร',
+        lineFooter: '',
+      },
+    [settings]
+  );
+
+  const todayRoster = rostersByDate[todayISO];
+
+  const {
+    permission,
+    requestPermission,
+    triggerTestNotification,
+    lastTriggeredDate,
+    shouldShowMorningBanner,
+    dismissMorningBanner,
+  } = useMorningNotification(
+    effectiveSettings.morningNotifyEnabled,
+    effectiveSettings.morningNotifyTime,
+    todayRoster
+  );
+
+  const previousRoster = useMemo(() => {
+    const priorDates = Object.keys(rostersByDate)
+      .filter((d) => d < selectedDate && rostersByDate[d].entries.length > 0)
+      .sort();
+    if (priorDates.length === 0) return undefined;
+    return rostersByDate[priorDates[priorDates.length - 1]];
+  }, [rostersByDate, selectedDate]);
+
+  const handleSaveRoster = useCallback(
+    async (
+      dateStr: string,
+      entries: RosterEntry[],
+      dayNote: string,
+      copiedToLineAt?: string
+    ) => {
+      const path = `dailyRosters/${dateStr}`;
+      const ref = doc(db, 'dailyRosters', dateStr);
+      const cleanedEntries = sanitizeEntries(entries);
+      const cleanNote = dayNote.trim().slice(0, FIELD_LIMITS.DAY_NOTE_MAX);
+      const existingDoc = rostersByDate[dateStr];
+
+      try {
+        if (existingDoc) {
+          await updateDoc(ref, {
+            entries: cleanedEntries,
+            dayNote: cleanNote,
+            ...(copiedToLineAt !== undefined ? { copiedToLineAt } : {}),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(ref, {
+            workspaceId: WORKSPACE_ID,
+            date: dateStr,
+            entries: cleanedEntries,
+            dayNote: cleanNote,
+            copiedToLineAt: copiedToLineAt ?? '',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, path);
+      }
+    },
+    [rostersByDate]
+  );
+
+  const handleMarkCopiedToLine = useCallback(
+    async (dateStr: string) => {
+      const existingDoc = rostersByDate[dateStr];
+      if (!existingDoc) return;
+      const path = `dailyRosters/${dateStr}`;
+      try {
+        await updateDoc(doc(db, 'dailyRosters', dateStr), {
+          copiedToLineAt: new Date().toISOString().slice(0, 32),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    [rostersByDate]
+  );
+
+  const handleQuickCopyDate = useCallback(
+    async (dateStr: string) => {
+      const roster = rostersByDate[dateStr];
+      if (!roster) return;
+      const text = formatLineMessage(
+        dateStr,
+        roster.entries,
+        roster.dayNote,
+        effectiveSettings.lineFormat,
+        effectiveSettings.lineHeader,
+        effectiveSettings.lineFooter
+      );
+      try {
+        await navigator.clipboard.writeText(text);
+        await handleMarkCopiedToLine(dateStr);
+        setCopiedDateFeedback(dateStr);
+        window.setTimeout(() => setCopiedDateFeedback(null), 2500);
+      } catch {
+        setSelectedDate(dateStr);
+      }
+    },
+    [rostersByDate, effectiveSettings, handleMarkCopiedToLine]
+  );
+
+  const handleUpdateSettings = useCallback(
+    async (updates: {
+      morningNotifyEnabled?: boolean;
+      morningNotifyTime?: string;
+      lineFormat?: LineFormat;
+      lineHeader?: string;
+      lineFooter?: string;
+    }) => {
+      const path = `settings/${WORKSPACE_ID}`;
+      try {
+        await updateDoc(doc(db, 'settings', WORKSPACE_ID), {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    []
+  );
+
+  const handleAddExecutive = useCallback(
+    async (data: {
+      firstName: string;
+      lastName: string;
+      position: string;
+      defaultRemark: string;
+      sortOrder: number;
+      isActive: boolean;
+    }) => {
+      const path = 'executives';
+      try {
+        await addDoc(collection(db, 'executives'), {
+          workspaceId: WORKSPACE_ID,
+          ...data,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+    },
+    []
+  );
+
+  const handleUpdateExecutive = useCallback(
+    async (
+      execId: string,
+      data: Partial<Omit<ExecutiveDoc, 'id' | 'workspaceId' | 'createdAt' | 'updatedAt'>>
+    ) => {
+      const path = `executives/${execId}`;
+      try {
+        await updateDoc(doc(db, 'executives', execId), {
+          ...data,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    []
+  );
+
+  const handleDeleteExecutive = useCallback(async (execId: string) => {
+    const path = `executives/${execId}`;
+    try {
+      await deleteDoc(doc(db, 'executives', execId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  }, []);
+
+  const handleSelectDate = (dateStr: string) => {
+    setSelectedDate(dateStr);
+    const [y, m] = dateStr.split('-').map(Number);
+    if (y !== viewYear || m - 1 !== viewMonth) {
+      setViewYear(y);
+      setViewMonth(m - 1);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-20 lg:pb-10">
+      {/* Desktop Top Navigation Bar (3-zone contract) */}
+      <header className="hidden lg:flex items-center justify-between gap-8 px-8 h-16 bg-white border-b border-slate-200 sticky top-0 z-30">
+        <a
+          href="#calendar"
+          onClick={(e) => {
+            e.preventDefault();
+            setActiveTab('calendar');
+          }}
+          className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+        >
+          ปฏิทินปฏิบัติงานผู้บริหาร
+        </a>
+
+        <nav className="flex items-center gap-7 text-sm font-medium">
+          <button
+            type="button"
+            onClick={() => setActiveTab('calendar')}
+            className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'calendar' || activeTab === 'daily'
+                ? 'border-blue-900 text-blue-900 font-semibold'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            ปฏิทินรายเดือน
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('executives')}
+            className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'executives'
+                ? 'border-blue-900 text-blue-900 font-semibold'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            รายชื่อผู้บริหารหลัก
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'settings'
+                ? 'border-blue-900 text-blue-900 font-semibold'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            แจ้งเตือนเช้า & LINE
+          </button>
+        </nav>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => {
+              if (todayRoster) {
+                void handleQuickCopyDate(todayISO);
+              } else {
+                handleSelectDate(todayISO);
+                setActiveTab('calendar');
+              }
+            }}
+            className="min-h-[40px] inline-flex items-center gap-2 rounded-lg bg-[#06C755] px-4 py-2 text-xs font-semibold text-white hover:bg-[#05B34C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {copiedDateFeedback === todayISO ? (
+              <>
+                <Check className="w-4 h-4" />
+                คัดลอกวันนี้แล้ว
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                คัดลอกวันนี้ลง LINE
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Compact Top App Bar (56px) */}
+      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 flex items-center justify-between gap-3">
+        <span className="text-base font-bold text-slate-900 truncate">
+          {activeTab === 'calendar'
+            ? 'ปฏิทินปฏิบัติงาน'
+            : activeTab === 'daily'
+            ? 'ลงข้อมูลรายวัน'
+            : activeTab === 'executives'
+            ? 'รายชื่อผู้บริหาร'
+            : 'แจ้งเตือน & ตั้งค่า'}
+        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton />
+        </div>
+      </header>
+
+      {/* Morning Briefing Banner */}
+      {shouldShowMorningBanner && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-sm text-amber-950">
+              <Bell className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                <strong>แจ้งเตือนประจำเช้า:</strong> {formatThaiFullDate(todayISO)} —{' '}
+                {todayRoster && todayRoster.entries.length > 0
+                  ? `บันทึกข้อมูลแล้ว ${todayRoster.entries.length} ท่าน พร้อมคัดลอกวางลง LINE`
+                  : 'ยังไม่ได้ลงข้อมูลวันนี้'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {todayRoster && todayRoster.entries.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void handleQuickCopyDate(todayISO)}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-[#06C755] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#05B34C] cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  คัดลอกส่ง LINE
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleSelectDate(todayISO);
+                    setActiveTab('daily');
+                  }}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-blue-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 cursor-pointer"
+                >
+                  ลงข้อมูลวันนี้
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={dismissMorningBanner}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-amber-800 hover:bg-amber-100 cursor-pointer"
+                aria-label="ปิดการแจ้งเตือนนี้"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Viewport */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+        {dataLoading && !settings ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 h-[440px] rounded-2xl bg-white border border-slate-200 animate-pulse" />
+            <div className="lg:col-span-5 h-[440px] rounded-2xl bg-white border border-slate-200 animate-pulse" />
+          </div>
+        ) : (
+          <>
+            {(activeTab === 'calendar' || activeTab === 'daily') && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div
+                  className={`lg:col-span-7 ${
+                    activeTab === 'daily' ? 'hidden lg:block' : 'block'
+                  }`}
+                >
+                  <CalendarMonthGrid
+                    viewYear={viewYear}
+                    viewMonth={viewMonth}
+                    selectedDate={selectedDate}
+                    todayISO={todayISO}
+                    rostersByDate={rostersByDate}
+                    copiedDateFeedback={copiedDateFeedback}
+                    onChangeMonth={(y, m) => {
+                      setViewYear(y);
+                      setViewMonth(m);
+                    }}
+                    onSelectDate={(dateStr) => {
+                      handleSelectDate(dateStr);
+                    }}
+                    onQuickCopyDate={(dateStr) => void handleQuickCopyDate(dateStr)}
+                  />
+                </div>
+
+                <div className="lg:col-span-5 block">
+                  <DailyRosterPanel
+                    selectedDate={selectedDate}
+                    roster={rostersByDate[selectedDate]}
+                    executives={executives}
+                    profile={effectiveSettings}
+                    previousRoster={previousRoster}
+                    onSaveRoster={handleSaveRoster}
+                    onMarkCopiedToLine={handleMarkCopiedToLine}
+                    onUpdateLineFormat={(fmt) =>
+                      handleUpdateSettings({ lineFormat: fmt })
+                    }
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'executives' && (
+              <MasterRosterView
+                executives={executives}
+                onAddExecutive={handleAddExecutive}
+                onUpdateExecutive={handleUpdateExecutive}
+                onDeleteExecutive={handleDeleteExecutive}
+              />
+            )}
+
+            {activeTab === 'settings' && (
+              <NotificationSettingsView
+                profile={effectiveSettings}
+                permission={permission}
+                lastTriggeredDate={lastTriggeredDate}
+                onRequestPermission={requestPermission}
+                onTriggerTest={triggerTestNotification}
+                onSaveSettings={handleUpdateSettings}
+              />
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Mobile Fixed Bottom Navigation Bar (64px) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe">
+        <div className="grid grid-cols-4 h-16 items-center">
+          <button
+            type="button"
+            onClick={() => setActiveTab('calendar')}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
+              activeTab === 'calendar' ? 'text-blue-900 font-semibold' : 'text-slate-500'
+            }`}
+          >
+            <CalendarDays className="w-5 h-5" />
+            <span className="text-[11px] tracking-tight">ปฏิทิน</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('daily')}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
+              activeTab === 'daily' ? 'text-blue-900 font-semibold' : 'text-slate-500'
+            }`}
+          >
+            <ClipboardList className="w-5 h-5" />
+            <span className="text-[11px] tracking-tight">ลงข้อมูล</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('executives')}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
+              activeTab === 'executives' ? 'text-blue-900 font-semibold' : 'text-slate-500'
+            }`}
+          >
+            <Users className="w-5 h-5" />
+            <span className="text-[11px] tracking-tight">รายชื่อ</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
+              activeTab === 'settings' ? 'text-blue-900 font-semibold' : 'text-slate-500'
+            }`}
+          >
+            <Settings className="w-5 h-5" />
+            <span className="text-[11px] tracking-tight">ตั้งค่า</span>
+          </button>
+        </div>
+      </nav>
+
+      <OfflineIndicator />
+    </div>
+  );
+}

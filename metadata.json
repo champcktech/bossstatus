@@ -1,0 +1,6 @@
+{
+  "name": "Executive Daily Roster & LINE Calendar",
+  "description": "ระบบบันทึกข้อมูลการปฏิบัติงานผู้บริหารรายวัน แบบปฏิทิน เชื่อมต่อ Firebase รองรับมือถือ คัดลอกส่ง LINE และแจ้งเตือนอัตโนมัติทุกเช้า",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
