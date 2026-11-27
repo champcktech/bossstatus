@@ -18,6 +18,8 @@ import {
   Check,
   ClipboardList,
   Copy,
+  Eye,
+  Link2,
   Settings,
   Users,
   X,
@@ -28,6 +30,7 @@ import { MasterRosterView } from './components/MasterRosterView';
 import { NotificationSettingsView } from './components/NotificationSettingsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { ReadOnlyViewer } from './components/ReadOnlyViewer';
 import { useMorningNotification } from './hooks/useMorningNotification';
 import { db, handleFirestoreError, OperationType } from './lib/firebase';
 import {
@@ -50,7 +53,15 @@ type ActiveTab = 'calendar' | 'daily' | 'executives' | 'settings';
 
 const WORKSPACE_ID = 'default';
 
+function checkIsReadOnlyUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname;
+  const params = new URLSearchParams(window.location.search);
+  return path === '/view' || path.startsWith('/view/') || params.get('mode') === 'view';
+}
+
 export default function App() {
+  const [isReadOnlyMode, setIsReadOnlyMode] = useState<boolean>(() => checkIsReadOnlyUrl());
   const [settings, setSettings] = useState<WorkspaceSettingsDoc | null>(null);
   const [executives, setExecutives] = useState<ExecutiveDoc[]>([]);
   const [rostersByDate, setRostersByDate] = useState<Record<string, DailyRosterDoc>>({});
@@ -64,9 +75,19 @@ export default function App() {
   const [selectedDate, setSelectedDate] = useState<string>(todayISO);
   const [activeTab, setActiveTab] = useState<ActiveTab>('calendar');
   const [copiedDateFeedback, setCopiedDateFeedback] = useState<string | null>(null);
+  const [copiedViewLink, setCopiedViewLink] = useState(false);
 
-  // Bootstrap shared workspace settings & initial seed data on first load
   useEffect(() => {
+    const onPopState = () => {
+      setIsReadOnlyMode(checkIsReadOnlyUrl());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Bootstrap shared workspace settings & initial seed data on first load (editor mode only)
+  useEffect(() => {
+    if (isReadOnlyMode) return;
     let cancelled = false;
 
     const bootstrapWorkspace = async () => {
@@ -130,7 +151,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isReadOnlyMode]);
 
   // Attach real-time Firestore listeners immediately (no login required)
   useEffect(() => {
@@ -392,6 +413,41 @@ export default function App() {
     }
   };
 
+  const handleOpenReadOnlyPage = () => {
+    window.history.pushState({}, '', '/view');
+    setIsReadOnlyMode(true);
+  };
+
+  const handleCopyReadOnlyLink = async () => {
+    const viewUrl = `${window.location.origin}/view`;
+    try {
+      await navigator.clipboard.writeText(viewUrl);
+      setCopiedViewLink(true);
+      window.setTimeout(() => setCopiedViewLink(false), 2500);
+    } catch {
+      handleOpenReadOnlyPage();
+    }
+  };
+
+  if (isReadOnlyMode) {
+    return (
+      <ReadOnlyViewer
+        viewYear={viewYear}
+        viewMonth={viewMonth}
+        selectedDate={selectedDate}
+        todayISO={todayISO}
+        rostersByDate={rostersByDate}
+        settings={effectiveSettings}
+        dataLoading={dataLoading && !settings}
+        onChangeMonth={(y, m) => {
+          setViewYear(y);
+          setViewMonth(m);
+        }}
+        onSelectDate={handleSelectDate}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 pb-20 lg:pb-10">
       {/* Desktop Top Navigation Bar (3-zone contract) */}
@@ -441,10 +497,38 @@ export default function App() {
           >
             แจ้งเตือนเช้า & LINE
           </button>
+          <a
+            href="/view"
+            onClick={(e) => {
+              e.preventDefault();
+              handleOpenReadOnlyPage();
+            }}
+            className="py-5 border-b-2 border-transparent text-slate-600 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+          >
+            <Eye className="w-4 h-4" />
+            หน้าดูอย่างเดียว
+          </a>
         </nav>
 
         <div className="flex items-center gap-3 shrink-0">
           <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => void handleCopyReadOnlyLink()}
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {copiedViewLink ? (
+              <>
+                <Check className="w-4 h-4 text-emerald-700" />
+                คัดลอกลิงก์ดูอย่างเดียวแล้ว
+              </>
+            ) : (
+              <>
+                <Link2 className="w-4 h-4 text-blue-900" />
+                ลิงก์ดูอย่างเดียว
+              </>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -484,6 +568,17 @@ export default function App() {
             : 'แจ้งเตือน & ตั้งค่า'}
         </span>
         <div className="flex items-center gap-2 shrink-0">
+          <a
+            href="/view"
+            onClick={(e) => {
+              e.preventDefault();
+              handleOpenReadOnlyPage();
+            }}
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0"
+          >
+            <Eye className="w-3.5 h-3.5 text-blue-900" />
+            ดูอย่างเดียว
+          </a>
           <PWAInstallButton />
         </div>
       </header>

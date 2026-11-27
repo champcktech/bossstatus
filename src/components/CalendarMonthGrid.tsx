@@ -17,6 +17,7 @@ interface CalendarMonthGridProps {
   onChangeMonth: (year: number, month: number) => void;
   onSelectDate: (dateStr: string) => void;
   onQuickCopyDate: (dateStr: string) => void;
+  readOnly?: boolean;
 }
 
 export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
@@ -29,6 +30,7 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   onChangeMonth,
   onSelectDate,
   onQuickCopyDate,
+  readOnly = false,
 }) => {
   const cells = getMonthGridCells(viewYear, viewMonth);
 
@@ -68,7 +70,9 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
             {formatThaiMonthYear(viewYear, viewMonth)}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-            บันทึกแล้ว {recordedDaysInMonth} วันในเดือนนี้ · แตะวันที่เพื่อลงข้อมูลหรือคัดลอกลง LINE
+            {readOnly
+              ? `บันทึกแล้ว ${recordedDaysInMonth} วันในเดือนนี้ · แตะวันที่เพื่อดูตารางการปฏิบัติงาน`
+              : `บันทึกแล้ว ${recordedDaysInMonth} วันในเดือนนี้ · แตะวันที่เพื่อลงข้อมูลหรือคัดลอกลง LINE`}
           </p>
         </div>
 

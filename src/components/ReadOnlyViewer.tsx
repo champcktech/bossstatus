@@ -1,0 +1,371 @@
+import React, { useState } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  Image as ImageIcon,
+} from 'lucide-react';
+import { CalendarMonthGrid } from './CalendarMonthGrid';
+import { OfflineIndicator } from './OfflineIndicator';
+import { PWAInstallButton } from './PWAInstallButton';
+import {
+  formatLineMessage,
+  formatThaiFullDate,
+  renderRosterTablePngBlob,
+} from '../lib/thaiCalendar';
+import { sanitizeEntries, type DailyRosterDoc, type WorkspaceSettingsDoc } from '../types/roster';
+
+interface ReadOnlyViewerProps {
+  viewYear: number;
+  viewMonth: number;
+  selectedDate: string;
+  todayISO: string;
+  rostersByDate: Record<string, DailyRosterDoc>;
+  settings: WorkspaceSettingsDoc;
+  dataLoading: boolean;
+  onChangeMonth: (year: number, month: number) => void;
+  onSelectDate: (dateStr: string) => void;
+}
+
+type ViewTab = 'table' | 'line';
+
+export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
+  viewYear,
+  viewMonth,
+  selectedDate,
+  todayISO,
+  rostersByDate,
+  settings,
+  dataLoading,
+  onChangeMonth,
+  onSelectDate,
+}) => {
+  const [panelTab, setPanelTab] = useState<ViewTab>('table');
+  const [copiedDateFeedback, setCopiedDateFeedback] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [imageFeedback, setImageFeedback] = useState<string | null>(null);
+
+  const selectedRoster = rostersByDate[selectedDate];
+  const entries = selectedRoster?.entries ?? [];
+  const dayNote = selectedRoster?.dayNote ?? '';
+  const workingCount = entries.filter((e) => e.remark.includes('มาปฏิบัติงาน')).length;
+
+  const lineText = formatLineMessage(
+    selectedDate,
+    entries,
+    dayNote,
+    settings.lineFormat,
+    settings.lineHeader,
+    settings.lineFooter
+  );
+
+  const handleCopyText = async (dateStr: string) => {
+    const targetRoster = rostersByDate[dateStr];
+    const targetText = formatLineMessage(
+      dateStr,
+      targetRoster?.entries ?? [],
+      targetRoster?.dayNote ?? '',
+      settings.lineFormat,
+      settings.lineHeader,
+      settings.lineFooter
+    );
+    try {
+      await navigator.clipboard.writeText(targetText);
+      setCopiedDateFeedback(dateStr);
+      setCopyFeedback('คัดลอกข้อความลง LINE แล้ว');
+      window.setTimeout(() => {
+        setCopiedDateFeedback(null);
+        setCopyFeedback(null);
+      }, 3000);
+    } catch {
+      setPanelTab('line');
+    }
+  };
+
+  const handleCopyImage = async () => {
+    const blob = await renderRosterTablePngBlob(selectedDate, sanitizeEntries(entries));
+    if (!blob) return;
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setImageFeedback('คัดลอกรูปตารางแล้ว สามารถวางใน LINE ได้ทันที');
+        window.setTimeout(() => setImageFeedback(null), 3500);
+        return;
+      }
+    } catch {
+      // Fallback to download
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `roster-${selectedDate}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setImageFeedback('ดาวน์โหลดรูปตาราง PNG แล้ว');
+    window.setTimeout(() => setImageFeedback(null), 3500);
+  };
+
+  const handleDownloadImage = async () => {
+    const blob = await renderRosterTablePngBlob(selectedDate, sanitizeEntries(entries));
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `roster-${selectedDate}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const lineShareUrl = `https://line.me/R/share?text=${encodeURIComponent(lineText)}`;
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-10">
+      {/* Desktop Top Bar (3-zone contract) */}
+      <header className="hidden lg:flex items-center justify-between gap-8 px-8 h-16 bg-white border-b border-slate-200 sticky top-0 z-30">
+        <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+          ปฏิทินปฏิบัติงานผู้บริหาร
+        </span>
+
+        <div className="flex items-center gap-2 text-sm text-slate-500 whitespace-nowrap">
+          <Eye className="w-4 h-4 text-blue-900 shrink-0" />
+          <span>หน้าแสดงผลอย่างเดียว · อัปเดตข้อมูลอัตโนมัติ</span>
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => void handleCopyText(todayISO)}
+            className="min-h-[40px] inline-flex items-center gap-2 rounded-lg bg-[#06C755] px-4 py-2 text-xs font-semibold text-white hover:bg-[#05B34C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {copiedDateFeedback === todayISO ? (
+              <>
+                <Check className="w-4 h-4" />
+                คัดลอกวันนี้แล้ว
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                คัดลอกวันนี้ลง LINE
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Compact Top Bar */}
+      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <Eye className="w-4 h-4 text-blue-900 shrink-0" />
+          <span className="text-sm font-bold text-slate-900 truncate">
+            ปฏิทินปฏิบัติงาน (ดูอย่างเดียว)
+          </span>
+        </div>
+        <div className="shrink-0">
+          <PWAInstallButton />
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+        {dataLoading ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 h-[440px] rounded-2xl bg-white border border-slate-200 animate-pulse" />
+            <div className="lg:col-span-5 h-[440px] rounded-2xl bg-white border border-slate-200 animate-pulse" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7">
+              <CalendarMonthGrid
+                viewYear={viewYear}
+                viewMonth={viewMonth}
+                selectedDate={selectedDate}
+                todayISO={todayISO}
+                rostersByDate={rostersByDate}
+                copiedDateFeedback={copiedDateFeedback}
+                onChangeMonth={onChangeMonth}
+                onSelectDate={onSelectDate}
+                onQuickCopyDate={(dateStr) => void handleCopyText(dateStr)}
+                readOnly
+              />
+            </div>
+
+            <div className="lg:col-span-5">
+              <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                <div className="px-4 sm:px-6 py-4 border-b border-slate-200">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                    {formatThaiFullDate(selectedDate)}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                    {entries.length > 0
+                      ? `ผู้บริหาร ${entries.length} ท่าน · มาปฏิบัติงาน ${workingCount} ท่าน`
+                      : 'ยังไม่มีข้อมูลการปฏิบัติงานในวันนี้'}
+                  </p>
+
+                  <div className="mt-3 grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setPanelTab('table')}
+                      className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                        panelTab === 'table'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      ตารางข้อมูล
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPanelTab('line')}
+                      className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                        panelTab === 'line'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      ข้อความ LINE
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-4 sm:p-6 space-y-4">
+                  {panelTab === 'table' ? (
+                    <>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse border border-slate-900 text-xs sm:text-sm text-center">
+                          <thead>
+                            <tr>
+                              <th
+                                colSpan={5}
+                                className="border border-slate-900 bg-[#D6FFFF] py-2.5 px-3 font-semibold text-slate-900"
+                              >
+                                {formatThaiFullDate(selectedDate)}
+                              </th>
+                            </tr>
+                            <tr className="bg-[#FFDAD6] text-slate-900 font-semibold">
+                              <th className="border border-slate-900 py-2 px-2">ลำดับ</th>
+                              <th className="border border-slate-900 py-2 px-2">ชื่อ</th>
+                              <th className="border border-slate-900 py-2 px-2">สกุล</th>
+                              <th className="border border-slate-900 py-2 px-2">ตำแหน่ง</th>
+                              <th className="border border-slate-900 py-2 px-2">หมายเหตุ</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {entries.length === 0 ? (
+                              <tr>
+                                <td
+                                  colSpan={5}
+                                  className="border border-slate-900 bg-[#FFFFDB] py-8 text-slate-500"
+                                >
+                                  ยังไม่มีการบันทึกข้อมูลในวันนี้
+                                </td>
+                              </tr>
+                            ) : (
+                              entries.map((entry, idx) => (
+                                <tr key={idx}>
+                                  <td className="border border-slate-900 bg-[#D6DCFF] py-2 px-2 tabular-nums">
+                                    {entry.order || idx + 1}
+                                  </td>
+                                  <td className="border border-slate-900 bg-[#FFFFDB] py-2 px-2">
+                                    {entry.firstName}
+                                  </td>
+                                  <td className="border border-slate-900 bg-[#FFFFDB] py-2 px-2">
+                                    {entry.lastName}
+                                  </td>
+                                  <td className="border border-slate-900 bg-[#FFFFDB] py-2 px-2">
+                                    {entry.position}
+                                  </td>
+                                  <td className="border border-slate-900 bg-[#E2F9E4] py-2 px-2">
+                                    {entry.remark}
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {dayNote.trim() && (
+                        <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
+                          <span className="font-semibold text-slate-900">หมายเหตุเพิ่มเติม: </span>
+                          {dayNote}
+                        </div>
+                      )}
+
+                      {entries.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyImage()}
+                            className="min-h-[40px] inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                          >
+                            <ImageIcon className="w-4 h-4 text-blue-900" />
+                            คัดลอกรูปตาราง
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadImage()}
+                            className="min-h-[40px] inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                          >
+                            <Download className="w-4 h-4 text-slate-700" />
+                            บันทึกเป็นภาพ PNG
+                          </button>
+                        </div>
+                      )}
+
+                      {imageFeedback && (
+                        <p className="text-xs font-medium text-emerald-700">{imageFeedback}</p>
+                      )}
+                    </>
+                  ) : (
+                    <div className="space-y-3">
+                      <textarea
+                        readOnly
+                        rows={10}
+                        value={lineText}
+                        onClick={(e) => (e.target as HTMLTextAreaElement).select()}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-800 leading-relaxed focus:outline-none"
+                      />
+                      <a
+                        href={lineShareUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[40px] inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+                      >
+                        <ExternalLink className="w-4 h-4 text-[#06C755]" />
+                        เปิดแอป LINE
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {entries.length > 0 && (
+                  <div className="px-4 sm:px-6 py-4 border-t border-slate-200 bg-slate-50/70 space-y-2">
+                    {copyFeedback && (
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>{copyFeedback}</span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText(selectedDate)}
+                      className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#06C755] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#05B34C] transition-colors cursor-pointer"
+                    >
+                      <Copy className="w-4 h-4" />
+                      คัดลอกข้อมูลวันนี้ลง LINE
+                    </button>
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
+
+      <OfflineIndicator />
+    </div>
+  );
+};
