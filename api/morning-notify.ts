@@ -31,14 +31,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const beYear = bangkokNow.getUTCFullYear() + 543;
   const thaiDateLabel = `วัน${dayName} ที่ ${dayNum} ${monthName} ${beYear}`;
 
-  const appUrl = process.env.APP_URL || process.env.VERCEL_URL
-    ? `https://${(process.env.VERCEL_URL || '').replace(/^https?:\/\//, '')}`
-    : '';
+  const appUrl =
+    process.env.APP_URL ||
+    (process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL.replace(/^https?:\/\//, '')}`
+      : 'https://bossstatus.vercel.app');
 
   const messageText = [
     `☀️ แจ้งเตือนประจำเช้า — ${thaiDateLabel}`,
     'กรุณาตรวจสอบและลงข้อมูลการปฏิบัติงานผู้บริหารประจำวัน เพื่อคัดลอกส่งลงกลุ่ม LINE',
-    appUrl ? `เปิดระบบ: ${appUrl}` : '',
+    `เปิดระบบลงข้อมูล: ${appUrl}`,
+    'ดูปฏิทิน: https://bossstatus.vercel.app/view',
   ]
     .filter(Boolean)
     .join('\n');

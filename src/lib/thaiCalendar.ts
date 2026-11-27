@@ -130,6 +130,8 @@ export function getMonthGridCells(year: number, monthIndex: number): CalendarCel
   return cells;
 }
 
+export const PUBLIC_VIEW_URL = 'https://bossstatus.vercel.app/view';
+
 export function formatLineMessage(
   dateStr: string,
   entries: RosterEntry[],
@@ -141,9 +143,11 @@ export function formatLineMessage(
   const thaiDate = formatThaiFullDate(dateStr);
   const cleanHeader = header.trim();
   const cleanFooter = footer.trim();
+  const hasViewUrlInFooter = cleanFooter.includes('bossstatus.vercel.app/view');
+  const viewLinkLine = hasViewUrlInFooter ? '' : `ดูปฏิทิน: ${PUBLIC_VIEW_URL}`;
 
   if (entries.length === 0) {
-    return [cleanHeader, thaiDate, 'ยังไม่มีข้อมูลการปฏิบัติงาน', cleanFooter]
+    return [cleanHeader, thaiDate, 'ยังไม่มีข้อมูลการปฏิบัติงาน', cleanFooter, viewLinkLine]
       .filter(Boolean)
       .join('\n');
   }
@@ -187,6 +191,9 @@ export function formatLineMessage(
   }
   if (cleanFooter) {
     lines.push(cleanFooter);
+  }
+  if (viewLinkLine) {
+    lines.push(viewLinkLine);
   }
 
   return lines.join('\n');
