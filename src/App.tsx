@@ -59,6 +59,7 @@ import {
   INITIAL_EXECUTIVES_SEED,
   sanitizeEntries,
   sanitizeMeetings,
+  type AccessRole,
   type AdminUserDoc,
   type DailyMeetingsDoc,
   type DailyRosterDoc,
@@ -86,8 +87,12 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authChecking, setAuthChecking] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [accessRole, setAccessRole] = useState<'none' | AccessRole>('none');
   const [isRootAdmin, setIsRootAdmin] = useState(false);
+  const [localLineFormat, setLocalLineFormat] = useState<LineFormat | null>(null);
+
+  const canEditDaily = accessRole === 'editor' || accessRole === 'admin';
+  const isFullAdmin = accessRole === 'admin';
 
   const [settings, setSettings] = useState<WorkspaceSettingsDoc | null>(null);
   const [executives, setExecutives] = useState<ExecutiveDoc[]>([]);
@@ -135,12 +140,12 @@ export default function App() {
     return () => unsubAuth();
   }, []);
 
-  // Verify Admin status against ROOT_ADMIN_EMAIL or /admins/{email}
+  // Verify access role against ROOT_ADMIN_EMAIL or /admins/{email}
   useEffect(() => {
     if (!authReady) return;
     let cancelled = false;
 
-    const verifyAdmin = async () => {
+    const verifyAccess = async () => {
       const resolvedEmail = (
         currentUser?.email ||
         currentUser?.providerData?.[0]?.email ||
@@ -150,7 +155,7 @@ export default function App() {
         .toLowerCase();
 
       if (!currentUser || !resolvedEmail || !currentUser.emailVerified) {
-        setIsAdmin(false);
+        setAccessRole('none');
         setIsRootAdmin(false);
         setAuthChecking(false);
         return;
@@ -158,7 +163,7 @@ export default function App() {
 
       if (resolvedEmail === ROOT_ADMIN_EMAIL) {
         setIsRootAdmin(true);
-        setIsAdmin(true);
+        setAccessRole('admin');
         setAuthChecking(false);
         return;
       }
@@ -168,12 +173,17 @@ export default function App() {
         const snap = await getDoc(doc(db, 'admins', resolvedEmail));
         if (!cancelled) {
           setIsRootAdmin(false);
-          setIsAdmin(snap.exists());
+          if (snap.exists()) {
+            const data = snap.data() as Partial<AdminUserDoc>;
+            setAccessRole(data.role === 'editor' ? 'editor' : 'admin');
+          } else {
+            setAccessRole('none');
+          }
         }
       } catch {
         if (!cancelled) {
           setIsRootAdmin(false);
-          setIsAdmin(false);
+          setAccessRole('none');
         }
       } finally {
         if (!cancelled) {
@@ -182,16 +192,16 @@ export default function App() {
       }
     };
 
-    void verifyAdmin();
+    void verifyAccess();
 
     return () => {
       cancelled = true;
     };
   }, [authReady, currentUser]);
 
-  // Bootstrap shared workspace settings & initial seed data on first load (verified Admin only)
+  // Bootstrap shared workspace settings & initial seed data on first load (Full Admin only)
   useEffect(() => {
-    if (!isAdmin || isReadOnlyMode) return;
+    if (!isFullAdmin || isReadOnlyMode) return;
     let cancelled = false;
 
     const bootstrapWorkspace = async () => {
@@ -255,7 +265,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, isReadOnlyMode]);
+  }, [isFullAdmin, isReadOnlyMode]);
 
   // Public read-only listeners (accessible by all visitors & admins)
   useEffect(() => {
@@ -320,9 +330,9 @@ export default function App() {
     };
   }, []);
 
-  // Admin-only listeners: Master Executives & Admin Allowlist
+  // Editor/Admin listeners: Master Executives & Admin Allowlist
   useEffect(() => {
-    if (!isAdmin) {
+    if (!canEditDaily) {
       setExecutives([]);
       return;
     }
@@ -350,7 +360,7 @@ export default function App() {
     return () => {
       unsubExec();
     };
-  }, [isAdmin]);
+  }, [canEditDaily]);
 
   useEffect(() => {
     if (!isRootAdmin) {
@@ -383,18 +393,17 @@ export default function App() {
     };
   }, [isRootAdmin]);
 
-  const effectiveSettings: WorkspaceSettingsDoc = useMemo(
-    () =>
-      settings ?? {
-        workspaceId: WORKSPACE_ID,
-        morningNotifyEnabled: true,
-        morningNotifyTime: '07:30',
-        lineFormat: 'standard',
-        lineHeader: '📋 รายงานการปฏิบัติงานผู้บริหาร',
-        lineFooter: '',
-      },
-    [settings]
-  );
+  const effectiveSettings: WorkspaceSettingsDoc = useMemo(() => {
+    const base = settings ?? {
+      workspaceId: WORKSPACE_ID,
+      morningNotifyEnabled: true,
+      morningNotifyTime: '07:30',
+      lineFormat: 'standard',
+      lineHeader: '📋 รายงานการปฏิบัติงานผู้บริหาร',
+      lineFooter: '',
+    };
+    return localLineFormat ? { ...base, lineFormat: localLineFormat } : base;
+  }, [settings, localLineFormat]);
 
   const todayRoster = rostersByDate[todayISO];
 
@@ -624,7 +633,7 @@ export default function App() {
   }, []);
 
   const handleAddAdmin = useCallback(
-    async (email: string, label: string) => {
+    async (email: string, label: string, role: AccessRole) => {
       const normalized = email.trim().toLowerCase();
       const path = `admins/${normalized}`;
       const existing = admins.find((a) => a.email === normalized);
@@ -632,6 +641,7 @@ export default function App() {
         if (existing) {
           await updateDoc(doc(db, 'admins', normalized), {
             label,
+            role,
             updatedAt: serverTimestamp(),
           });
         } else {
@@ -639,6 +649,7 @@ export default function App() {
             workspaceId: WORKSPACE_ID,
             email: normalized,
             label,
+            role,
             addedBy: currentUser?.email?.trim().toLowerCase() ?? ROOT_ADMIN_EMAIL,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -777,8 +788,8 @@ export default function App() {
     }
   };
 
-  // Show Read-Only view for /view, unauthenticated visitors, and non-admin Google accounts
-  if (isReadOnlyMode || !isAdmin) {
+  // Show Read-Only view for /view, unauthenticated visitors, and unauthorized Google accounts
+  if (isReadOnlyMode || !canEditDaily) {
     return (
       <ReadOnlyViewer
         viewYear={viewYear}
@@ -790,7 +801,7 @@ export default function App() {
         settings={effectiveSettings}
         dataLoading={(dataLoading && !settings) || !authReady}
         userEmail={currentUser?.email ?? currentUser?.providerData?.[0]?.email ?? null}
-        isAdmin={isAdmin}
+        isAdmin={canEditDaily}
         authChecking={authChecking}
         authError={authError}
         onGoogleLogin={handleGoogleLogin}
@@ -833,28 +844,32 @@ export default function App() {
           >
             ปฏิทินรายเดือน
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('executives')}
-            className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'executives'
-                ? 'border-blue-900 text-blue-900 font-semibold'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            รายชื่อผู้บริหารหลัก
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('settings')}
-            className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'settings'
-                ? 'border-blue-900 text-blue-900 font-semibold'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            แจ้งเตือนเช้า & LINE
-          </button>
+          {isFullAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('executives')}
+                className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === 'executives'
+                    ? 'border-blue-900 text-blue-900 font-semibold'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                รายชื่อผู้บริหารหลัก
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === 'settings'
+                    ? 'border-blue-900 text-blue-900 font-semibold'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                ตั้งค่า & คนช่วยลงข้อมูล
+              </button>
+            </>
+          )}
           <a
             href="/view"
             onClick={(e) => {
@@ -1051,9 +1066,13 @@ export default function App() {
                     previousRoster={previousRoster}
                     onSaveRoster={handleSaveRoster}
                     onMarkCopiedToLine={handleMarkCopiedToLine}
-                    onUpdateLineFormat={(fmt) =>
-                      handleUpdateSettings({ lineFormat: fmt })
-                    }
+                    onUpdateLineFormat={async (fmt) => {
+                      if (isFullAdmin) {
+                        await handleUpdateSettings({ lineFormat: fmt });
+                      } else {
+                        setLocalLineFormat(fmt);
+                      }
+                    }}
                     onSaveMeetings={handleSaveMeetings}
                     onMarkMeetingsCopiedToLine={handleMarkMeetingsCopiedToLine}
                   />
@@ -1061,7 +1080,7 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'executives' && (
+            {isFullAdmin && activeTab === 'executives' && (
               <MasterRosterView
                 executives={executives}
                 onAddExecutive={handleAddExecutive}
@@ -1070,7 +1089,7 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'settings' && (
+            {isFullAdmin && activeTab === 'settings' && (
               <NotificationSettingsView
                 profile={effectiveSettings}
                 permission={permission}
@@ -1091,7 +1110,7 @@ export default function App() {
 
       {/* Mobile Fixed Bottom Navigation Bar (64px) */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe">
-        <div className="grid grid-cols-4 h-16 items-center">
+        <div className={`grid h-16 items-center ${isFullAdmin ? 'grid-cols-4' : 'grid-cols-2'}`}>
           <button
             type="button"
             onClick={() => setActiveTab('calendar')}
@@ -1112,26 +1131,30 @@ export default function App() {
             <ClipboardList className="w-5 h-5" />
             <span className="text-[11px] tracking-tight">ลงข้อมูล</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('executives')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
-              activeTab === 'executives' ? 'text-blue-900 font-semibold' : 'text-slate-500'
-            }`}
-          >
-            <Users className="w-5 h-5" />
-            <span className="text-[11px] tracking-tight">รายชื่อ</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('settings')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
-              activeTab === 'settings' ? 'text-blue-900 font-semibold' : 'text-slate-500'
-            }`}
-          >
-            <Settings className="w-5 h-5" />
-            <span className="text-[11px] tracking-tight">ตั้งค่า</span>
-          </button>
+          {isFullAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('executives')}
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
+                  activeTab === 'executives' ? 'text-blue-900 font-semibold' : 'text-slate-500'
+                }`}
+              >
+                <Users className="w-5 h-5" />
+                <span className="text-[11px] tracking-tight">รายชื่อ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
+                  activeTab === 'settings' ? 'text-blue-900 font-semibold' : 'text-slate-500'
+                }`}
+              >
+                <Settings className="w-5 h-5" />
+                <span className="text-[11px] tracking-tight">ตั้งค่า</span>
+              </button>
+            </>
+          )}
         </div>
       </nav>
 

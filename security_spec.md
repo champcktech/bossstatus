@@ -1,8 +1,8 @@
 # Security Specification (Google Admin RBAC + Public Read-Only)
 
 ## 1. Data Invariants
-1. **No Public Registration (Admin-Only Writes)**: Unauthenticated users and non-admin Google accounts have strictly read-only access to `/settings/default`, `/dailyRosters/{dateId}`, `/dailyMeetings/{dateId}`, and `/executives/{execId}`. All `create`, `update`, and `delete` operations require `isAdmin()`.
-2. **Verified Admin Identity (`email_verified == true`)**: `isAdmin()` requires `request.auth != null`, `request.auth.token.email_verified == true`, and either the bootstrapped root admin (`champ5698@gmail.com`) or an existing allowlist document at `/admins/{email}`.
+1. **No Public Registration (Tiered RBAC)**: Unauthenticated users and non-allowlisted Google accounts have strictly read-only access. Root Admin (`champ5698@gmail.com`) manages `/admins/{email}` with explicit roles: `editor` (data-entry helper: can write `dailyRosters` and `dailyMeetings` only) and `admin` (can also manage `settings` and `executives`).
+2. **Verified Admin/Editor Identity (`email_verified == true`)**: Requires `request.auth != null`, `request.auth.token.email_verified == true`, and either Root Admin or an allowlist document at `/admins/{email}`.
 3. **Admin Allowlist PII Isolation**: `/admins/{adminEmail}` contains email PII. `list` is restricted strictly to `isRootAdmin()`, `get` is restricted to the matching verified user (`adminEmail == request.auth.token.email.lower()`) or `isRootAdmin()`, and writes are restricted strictly to `isRootAdmin()` (blocking self-promotion).
 4. **Strict Schema & Allowlisted Keys**: Every write enforces `keys().hasAll(...) && keys().hasOnly(...)` on create and `diff().affectedKeys().hasOnly(...)` on update. No shadow/ghost fields are accepted.
 5. **Bounded Payloads & Path Hardening**: Every string field has explicit `.size()` bounds; `entries` and `meetings` arrays are capped at `size() <= 30`; `dateId` must match `^\d{4}-\d{2}-\d{2}$` and equal `incoming().date`.

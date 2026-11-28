@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Check, Plus, Save, Send, Server, ShieldCheck, Trash2 } from 'lucide-react';
+import { Bell, Check, Plus, Save, Send, Server, ShieldCheck, Trash2, Users } from 'lucide-react';
 import type { NotificationPermState } from '../hooks/useMorningNotification';
 import { ROOT_ADMIN_EMAIL } from '../lib/firebase';
 import {
   FIELD_LIMITS,
+  type AccessRole,
   type AdminUserDoc,
   type LineFormat,
   type WorkspaceSettingsDoc,
@@ -16,7 +17,7 @@ interface NotificationSettingsViewProps {
   currentUserEmail: string | null;
   isRootAdmin: boolean;
   admins: AdminUserDoc[];
-  onAddAdmin: (email: string, label: string) => Promise<void>;
+  onAddAdmin: (email: string, label: string, role: AccessRole) => Promise<void>;
   onDeleteAdmin: (email: string) => Promise<void>;
   onRequestPermission: () => Promise<NotificationPermState>;
   onTriggerTest: () => Promise<boolean>;
@@ -52,6 +53,7 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
   const [testFeedback, setTestFeedback] = useState<string | null>(null);
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminLabel, setNewAdminLabel] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState<AccessRole>('editor');
   const [adminBusy, setAdminBusy] = useState(false);
   const [adminFeedback, setAdminFeedback] = useState<string | null>(null);
   const [adminError, setAdminError] = useState<string | null>(null);
@@ -117,12 +119,27 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
     try {
       await onAddAdmin(
         normalized,
-        newAdminLabel.trim().slice(0, FIELD_LIMITS.ADMIN_LABEL_MAX)
+        newAdminLabel.trim().slice(0, FIELD_LIMITS.ADMIN_LABEL_MAX),
+        newAdminRole
       );
       setNewAdminEmail('');
       setNewAdminLabel('');
-      setAdminFeedback(`เพิ่มสิทธิ์ Admin ให้ ${normalized} แล้ว`);
+      setAdminFeedback(
+        `เพิ่มสิทธิ์${newAdminRole === 'editor' ? 'ผู้ช่วยลงข้อมูล' : 'ผู้ดูแลระบบร่วม'}ให้ ${normalized} แล้ว`
+      );
       window.setTimeout(() => setAdminFeedback(null), 3500);
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const handleChangeMemberRole = async (member: AdminUserDoc, role: AccessRole) => {
+    setAdminError(null);
+    setAdminBusy(true);
+    try {
+      await onAddAdmin(member.email, member.label, role);
+      setAdminFeedback(`อัปเดตสิทธิ์ของ ${member.email} แล้ว`);
+      window.setTimeout(() => setAdminFeedback(null), 3000);
     } finally {
       setAdminBusy(false);
     }
@@ -133,7 +150,7 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
     setAdminBusy(true);
     try {
       await onDeleteAdmin(email);
-      setAdminFeedback(`ถอนสิทธิ์ Admin ของ ${email} แล้ว`);
+      setAdminFeedback(`ถอนสิทธิ์ของ ${email} แล้ว`);
       window.setTimeout(() => setAdminFeedback(null), 3500);
     } finally {
       setAdminBusy(false);
@@ -142,6 +159,147 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
+      {/* Helpers & Admin Access Management (Placed at top for visibility) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+        <div className="flex items-start gap-2.5 text-slate-900">
+          <Users className="w-5 h-5 text-blue-900 shrink-0 mt-0.5" />
+          <div>
+            <h2 className="text-lg font-bold">คนช่วยลงข้อมูล & สิทธิ์ผู้ดูแลระบบ (Google Sign-In)</h2>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              เพิ่มอีเมล Google ของผู้ช่วยหรือผู้ดูแลร่วมโดยไม่ต้องสมัครสมาชิก ผู้ที่ไม่ได้อยู่ในรายชื่อจะเปิดดูได้อย่างเดียว
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ShieldCheck className="w-4 h-4 text-blue-900 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                  {ROOT_ADMIN_EMAIL}
+                </div>
+                <div className="text-[11px] text-blue-900 font-medium">
+                  ผู้ดูแลระบบหลัก (Root Admin · จัดการได้ทุกส่วน)
+                </div>
+              </div>
+            </div>
+            {currentUserEmail?.toLowerCase() === ROOT_ADMIN_EMAIL && (
+              <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
+                บัญชีปัจจุบัน
+              </span>
+            )}
+          </div>
+
+          {isRootAdmin &&
+            admins.map((member) => {
+              const memberRole: AccessRole = member.role === 'admin' ? 'admin' : 'editor';
+              return (
+                <div
+                  key={member.email}
+                  className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                      {member.email}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {member.label || (memberRole === 'editor' ? 'ผู้ช่วยลงข้อมูล' : 'ผู้ดูแลระบบร่วม')}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <select
+                      aria-label={`สิทธิ์ของ ${member.email}`}
+                      disabled={adminBusy}
+                      value={memberRole}
+                      onChange={(e) => void handleChangeMemberRole(member, e.target.value as AccessRole)}
+                      className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-blue-800 focus:outline-none cursor-pointer"
+                    >
+                      <option value="editor">ผู้ช่วยลงข้อมูล</option>
+                      <option value="admin">ผู้ดูแลระบบร่วม</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={adminBusy}
+                      onClick={() => void handleRemoveAdmin(member.email)}
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                      aria-label={`ลบสิทธิ์ ${member.email}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+
+        {isRootAdmin ? (
+          <form onSubmit={(e) => void handleAddAdminSubmit(e)} className="pt-3 border-t border-slate-200 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="sm:col-span-5">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  อีเมล Google ของผู้ช่วย / Admin
+                </label>
+                <input
+                  type="email"
+                  value={newAdminEmail}
+                  maxLength={FIELD_LIMITS.ADMIN_EMAIL_MAX}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  placeholder="helper@gmail.com"
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  ชื่อเรียก / ตำแหน่ง
+                </label>
+                <input
+                  type="text"
+                  value={newAdminLabel}
+                  maxLength={FIELD_LIMITS.ADMIN_LABEL_MAX}
+                  onChange={(e) => setNewAdminLabel(e.target.value)}
+                  placeholder="เช่น เลขาฯ ผจก."
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  ระดับสิทธิ์
+                </label>
+                <select
+                  value={newAdminRole}
+                  onChange={(e) => setNewAdminRole(e.target.value as AccessRole)}
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-800 focus:outline-none cursor-pointer"
+                >
+                  <option value="editor">ผู้ช่วยลงข้อมูล</option>
+                  <option value="admin">ผู้ดูแลระบบร่วม</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2 flex items-end">
+                <button
+                  type="submit"
+                  disabled={adminBusy}
+                  className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-900 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  เพิ่มสิทธิ์
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              • <strong>ผู้ช่วยลงข้อมูล:</strong> ลงข้อมูลปฏิบัติงานรายวัน ตารางประชุม และคัดลอกส่ง LINE ได้ (ไม่สามารถแก้รายชื่อผู้บริหารหลักหรือตั้งค่าระบบ)<br />
+              • <strong>ผู้ดูแลระบบร่วม:</strong> จัดการข้อมูลรายวัน รายชื่อผู้บริหารหลัก และตั้งค่าการแจ้งเตือนได้ทั้งหมด
+            </p>
+            {adminError && <p className="text-xs font-medium text-rose-700">{adminError}</p>}
+            {adminFeedback && <p className="text-xs font-medium text-emerald-700">{adminFeedback}</p>}
+          </form>
+        ) : (
+          <p className="text-xs text-slate-500">
+            กำลังเข้าใช้งานด้วยบัญชีผู้ดูแลระบบร่วม: <strong className="text-slate-800">{currentUserEmail}</strong> (การเพิ่ม/ลบผู้ช่วยลงข้อมูลดำเนินการได้โดยผู้ดูแลระบบหลัก)
+          </p>
+        )}
+      </div>
+
       <form onSubmit={(e) => void handleSave(e)} className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-6">
         <div>
           <h2 className="text-lg font-bold text-slate-900">การแจ้งเตือนอัตโนมัติทุกเช้า</h2>
@@ -308,112 +466,6 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
           <li>LINE_TARGET_ID = (Group ID หรือ User ID ปลายทาง)</li>
           <li>MORNING_WEBHOOK_URL = (หรือใช้ Webhook URL แทนได้)</li>
         </ul>
-      </div>
-
-      {/* Admin Access Management */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2 text-slate-900">
-          <ShieldCheck className="w-5 h-5 text-blue-900 shrink-0" />
-          <div>
-            <h3 className="text-base font-bold">สิทธิ์ผู้ดูแลระบบ (Google Sign-In)</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              ไม่มีระบบสมัครสมาชิก — ผู้ที่ไม่ได้อยู่ในรายชื่อนี้จะเปิดดูและคัดลอกข้อความได้อย่างเดียว
-            </p>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5">
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
-                {ROOT_ADMIN_EMAIL}
-              </div>
-              <div className="text-[11px] text-blue-900 font-medium">
-                ผู้ดูแลระบบหลัก (Root Admin · ถาวร)
-              </div>
-            </div>
-            {currentUserEmail?.toLowerCase() === ROOT_ADMIN_EMAIL && (
-              <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
-                บัญชีปัจจุบัน
-              </span>
-            )}
-          </div>
-
-          {isRootAdmin &&
-            admins.map((admin) => (
-              <div
-                key={admin.email}
-                className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
-                    {admin.email}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    {admin.label || 'ผู้ดูแลระบบร่วม'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={adminBusy}
-                  onClick={() => void handleRemoveAdmin(admin.email)}
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
-                  aria-label={`ลบสิทธิ์ ${admin.email}`}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-        </div>
-
-        {isRootAdmin ? (
-          <form onSubmit={(e) => void handleAddAdminSubmit(e)} className="pt-2 border-t border-slate-200 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <div className="sm:col-span-6">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  อีเมล Google ที่อนุญาตให้เป็น Admin
-                </label>
-                <input
-                  type="email"
-                  value={newAdminEmail}
-                  maxLength={FIELD_LIMITS.ADMIN_EMAIL_MAX}
-                  onChange={(e) => setNewAdminEmail(e.target.value)}
-                  placeholder="example@gmail.com"
-                  className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-800 focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-4">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  ตำแหน่ง / ชื่อเรียก (ถ้ามี)
-                </label>
-                <input
-                  type="text"
-                  value={newAdminLabel}
-                  maxLength={FIELD_LIMITS.ADMIN_LABEL_MAX}
-                  onChange={(e) => setNewAdminLabel(e.target.value)}
-                  placeholder="เช่น เลขาฯ ผจก."
-                  className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-800 focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-2 flex items-end">
-                <button
-                  type="submit"
-                  disabled={adminBusy}
-                  className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-900 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  เพิ่ม Admin
-                </button>
-              </div>
-            </div>
-            {adminError && <p className="text-xs font-medium text-rose-700">{adminError}</p>}
-            {adminFeedback && <p className="text-xs font-medium text-emerald-700">{adminFeedback}</p>}
-          </form>
-        ) : (
-          <p className="text-xs text-slate-500">
-            กำลังเข้าใช้งานด้วยบัญชี Admin: <strong className="text-slate-800">{currentUserEmail}</strong> (การเพิ่ม/ลบ Admin อื่นดำเนินการได้โดยผู้ดูแลระบบหลัก)
-          </p>
-        )}
       </div>
 
       {/* Shareable Read-Only Page URL */}

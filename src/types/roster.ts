@@ -62,11 +62,14 @@ export interface WorkspaceSettingsDoc {
   updatedAt?: Timestamp;
 }
 
+export type AccessRole = 'editor' | 'admin';
+
 export interface AdminUserDoc {
   id: string;
   workspaceId: string;
   email: string;
   label: string;
+  role?: AccessRole;
   addedBy: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;

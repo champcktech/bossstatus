@@ -21,6 +21,10 @@
           "type": "string",
           "maxLength": 100
         },
+        "role": {
+          "type": "string",
+          "enum": ["editor", "admin"]
+        },
         "addedBy": {
           "type": "string",
           "minLength": 5,
@@ -41,6 +45,7 @@
         "workspaceId",
         "email",
         "label",
+        "role",
         "addedBy",
         "createdAt",
         "updatedAt"

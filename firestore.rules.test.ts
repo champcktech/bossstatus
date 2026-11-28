@@ -46,7 +46,16 @@ export const SECURITY_RULE_CASES: SecurityRuleTestCase[] = [
     auth: { email: 'viewer@gmail.com', emailVerified: true },
     method: 'POST',
     path: 'admins/viewer@gmail.com',
-    payload: { workspaceId: 'default', email: 'viewer@gmail.com', label: 'Self', addedBy: 'viewer@gmail.com' },
+    payload: { workspaceId: 'default', email: 'viewer@gmail.com', label: 'Self', role: 'admin', addedBy: 'viewer@gmail.com' },
+    expectedStatus: 403,
+  },
+  {
+    id: 13,
+    name: 'Data-Entry Helper (editor) Cannot Modify Settings',
+    auth: { email: 'helper@gmail.com', emailVerified: true },
+    method: 'PATCH',
+    path: 'settings/default',
+    payload: { morningNotifyEnabled: false },
     expectedStatus: 403,
   },
   {

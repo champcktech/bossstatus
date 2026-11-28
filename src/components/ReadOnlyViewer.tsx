@@ -204,7 +204,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
               className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-blue-900/20 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4" />
-              กลับหน้าจัดการ (Admin)
+              เข้าหน้าลงข้อมูล
             </button>
           ) : (
             onGoogleLogin && (
@@ -219,7 +219,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                   ? 'กำลังตรวจสอบ...'
                   : userEmail
                   ? 'เปลี่ยนบัญชี Google'
-                  : 'เข้าสู่ระบบ Admin'}
+                  : 'เข้าสู่ระบบลงข้อมูล'}
               </button>
             )
           )}
@@ -259,7 +259,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
               className="min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-blue-900 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              Admin
+              ลงข้อมูล
             </button>
           ) : (
             onGoogleLogin && (
@@ -270,7 +270,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                 className="min-h-[38px] inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <LogIn className="w-3.5 h-3.5 text-blue-900" />
-                Admin
+                เข้าสู่ระบบ
               </button>
             )
           )}
@@ -317,7 +317,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
               <div className="flex items-center gap-2 text-xs sm:text-sm text-amber-950">
                 <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>
-                  บัญชี <strong className="font-semibold">{userEmail}</strong> ไม่มีสิทธิ์ Admin — แสดงผลในโหมดดูอย่างเดียวเท่านั้น
+                  บัญชี <strong className="font-semibold">{userEmail}</strong> ยังไม่ได้รับสิทธิ์ลงข้อมูล — แสดงผลในโหมดดูอย่างเดียวเท่านั้น
                 </span>
               </div>
               <div className="flex items-center gap-2">

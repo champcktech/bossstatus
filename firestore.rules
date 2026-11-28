@@ -43,10 +43,23 @@ service cloud.firestore {
       return isVerifiedUser() && userEmail() == 'champ5698@gmail.com';
     }
 
-    function isAdmin() {
+    function isEditorOrAbove() {
       return isVerifiedUser() && (
         isRootAdmin() ||
         exists(/databases/$(database)/documents/admins/$(userEmail()))
+      );
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isRootAdmin() ||
+        (
+          exists(/databases/$(database)/documents/admins/$(userEmail())) &&
+          (
+            !('role' in get(/databases/$(database)/documents/admins/$(userEmail())).data) ||
+            get(/databases/$(database)/documents/admins/$(userEmail())).data.role == 'admin'
+          )
+        )
       );
     }
 
@@ -60,16 +73,17 @@ service cloud.firestore {
 
     function isValidAdminUser(data, adminEmail) {
       return data.keys().hasAll([
-          'workspaceId', 'email', 'label', 'addedBy', 'createdAt', 'updatedAt'
+          'workspaceId', 'email', 'label', 'role', 'addedBy', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'workspaceId', 'email', 'label', 'addedBy', 'createdAt', 'updatedAt'
+          'workspaceId', 'email', 'label', 'role', 'addedBy', 'createdAt', 'updatedAt'
         ])
         && data.workspaceId is string && data.workspaceId == 'default'
         && isValidEmail(adminEmail)
         && isValidEmail(data.email)
         && data.email == adminEmail
         && data.label is string && data.label.size() <= 100
+        && data.role is string && data.role in ['editor', 'admin']
         && data.addedBy is string && data.addedBy.size() >= 5 && data.addedBy.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -172,7 +186,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Admin allowlist (PII protected: root admin manages, signed-in users can check only their own email doc)
+    // Admin & Data-Entry Helper allowlist (PII protected)
     match /admins/{adminEmail} {
       allow list: if isRootAdmin() && resource.data.workspaceId == 'default';
       allow get: if isVerifiedUser()
@@ -192,7 +206,7 @@ service cloud.firestore {
         && incoming().addedBy == existing().addedBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'role', 'updatedAt']);
       allow delete: if isRootAdmin() && isValidEmail(adminEmail) && existing().workspaceId == 'default';
     }
 
@@ -250,13 +264,13 @@ service cloud.firestore {
       allow create: if isVerifiedUser()
         && isValidDateStr(dateId)
         && isValidDailyRoster(incoming(), dateId)
-        && isAdmin()
+        && isEditorOrAbove()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
         && isValidDateStr(dateId)
         && isValidDailyRoster(incoming(), dateId)
-        && isAdmin()
+        && isEditorOrAbove()
         && incoming().workspaceId == existing().workspaceId
         && incoming().date == existing().date
         && incoming().createdAt == existing().createdAt
@@ -277,13 +291,13 @@ service cloud.firestore {
       allow create: if isVerifiedUser()
         && isValidDateStr(dateId)
         && isValidDailyMeetings(incoming(), dateId)
-        && isAdmin()
+        && isEditorOrAbove()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
         && isValidDateStr(dateId)
         && isValidDailyMeetings(incoming(), dateId)
-        && isAdmin()
+        && isEditorOrAbove()
         && incoming().workspaceId == existing().workspaceId
         && incoming().date == existing().date
         && incoming().createdAt == existing().createdAt
