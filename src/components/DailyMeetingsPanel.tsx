@@ -18,6 +18,7 @@ import {
 } from '../lib/thaiCalendar';
 import {
   FIELD_LIMITS,
+  MEETING_LOCATION_PRESETS,
   MEETING_TIME_PRESETS,
   sanitizeMeetings,
   type DailyMeetingsDoc,
@@ -125,6 +126,7 @@ export const DailyMeetingsPanel: React.FC<DailyMeetingsPanelProps> = ({
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [imageFeedback, setImageFeedback] = useState<string | null>(null);
+  const [customLocationMap, setCustomLocationMap] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     if (meetingsDoc) {
@@ -132,6 +134,7 @@ export const DailyMeetingsPanel: React.FC<DailyMeetingsPanelProps> = ({
     } else {
       setMeetings([]);
     }
+    setCustomLocationMap({});
     setDirty(false);
     setSaveFeedback(null);
   }, [selectedDate, meetingsDoc]);
@@ -173,6 +176,7 @@ export const DailyMeetingsPanel: React.FC<DailyMeetingsPanelProps> = ({
       next[target] = temp;
       return next.map((m, i) => ({ ...m, order: i + 1 }));
     });
+    setCustomLocationMap({});
     setDirty(true);
   };
 
@@ -180,6 +184,7 @@ export const DailyMeetingsPanel: React.FC<DailyMeetingsPanelProps> = ({
     setMeetings((prev) =>
       prev.filter((_, idx) => idx !== index).map((m, i) => ({ ...m, order: i + 1 }))
     );
+    setCustomLocationMap({});
     setDirty(true);
   };
 
@@ -525,17 +530,67 @@ export const DailyMeetingsPanel: React.FC<DailyMeetingsPanelProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label
+                          htmlFor={`meeting-location-${idx}`}
+                          className="block text-[11px] font-medium text-slate-600 mb-1"
+                        >
                           สถานที่ / ห้องประชุม
                         </label>
-                        <input
-                          type="text"
-                          value={m.location}
-                          maxLength={FIELD_LIMITS.MEETING_LOCATION_MAX}
-                          onChange={(e) => handleUpdateMeeting(idx, 'location', e.target.value)}
-                          placeholder="เช่น ห้องประชุม 1 / Zoom"
-                          className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-700 focus:outline-none"
-                        />
+                        {(() => {
+                          const isPreset = (MEETING_LOCATION_PRESETS as readonly string[]).includes(
+                            m.location
+                          );
+                          const isCustomMode =
+                            Boolean(customLocationMap[idx]) ||
+                            (m.location.trim().length > 0 && !isPreset);
+                          const selectVal = isCustomMode
+                            ? '__custom__'
+                            : isPreset
+                              ? m.location
+                              : '';
+
+                          return (
+                            <div className="space-y-1.5">
+                              <select
+                                id={`meeting-location-${idx}`}
+                                value={selectVal}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  if (val === '__custom__') {
+                                    setCustomLocationMap((prev) => ({ ...prev, [idx]: true }));
+                                    if (isPreset) {
+                                      handleUpdateMeeting(idx, 'location', '');
+                                    }
+                                  } else {
+                                    setCustomLocationMap((prev) => ({ ...prev, [idx]: false }));
+                                    handleUpdateMeeting(idx, 'location', val);
+                                  }
+                                }}
+                                className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-indigo-700 focus:outline-none cursor-pointer"
+                              >
+                                <option value="">-- เลือกสถานที่ประชุม --</option>
+                                {MEETING_LOCATION_PRESETS.map((loc) => (
+                                  <option key={loc} value={loc}>
+                                    {loc}
+                                  </option>
+                                ))}
+                                <option value="__custom__">อื่นๆ (ระบุเอง)</option>
+                              </select>
+                              {isCustomMode && (
+                                <input
+                                  type="text"
+                                  value={m.location}
+                                  maxLength={FIELD_LIMITS.MEETING_LOCATION_MAX}
+                                  onChange={(e) =>
+                                    handleUpdateMeeting(idx, 'location', e.target.value)
+                                  }
+                                  placeholder="ระบุสถานที่ประชุมอื่นๆ"
+                                  className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-700 focus:outline-none"
+                                />
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-slate-600 mb-1">

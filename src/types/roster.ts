@@ -113,6 +113,12 @@ export const MEETING_TIME_PRESETS = [
   'ตลอดวัน',
 ] as const;
 
+export const MEETING_LOCATION_PRESETS = [
+  'ห้องประชุมใหญ่',
+  'ห้องประชุมเล็ก',
+  'Webex',
+] as const;
+
 export const INITIAL_EXECUTIVES_SEED = [
   {
     firstName: 'นายไวยวิทย์',
