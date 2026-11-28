@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   addDoc,
   collection,
@@ -107,8 +114,20 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Listen to Firebase Auth state (no public registration; Google Sign-In only)
+  // Listen to Firebase Auth state and capture any redirect login error
   useEffect(() => {
+    void getRedirectResult(auth).catch((error: unknown) => {
+      const err = error as { code?: string; message?: string };
+      const code = err?.code ?? '';
+      if (code === 'auth/unauthorized-domain' && typeof window !== 'undefined') {
+        setAuthError(
+          `โดเมน "${window.location.hostname}" ยังไม่ได้รับอนุญาตใน Firebase Authentication — กรุณาเพิ่ม "${window.location.hostname}" ใน Firebase Console > Authentication > Settings > Authorized domains (รหัส: ${code})`
+        );
+      } else if (code) {
+        setAuthError(`ไม่สามารถเข้าสู่ระบบด้วย Google ได้ (${code}): ${err?.message ?? ''}`);
+      }
+    });
+
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       setAuthReady(true);
@@ -122,15 +141,22 @@ export default function App() {
     let cancelled = false;
 
     const verifyAdmin = async () => {
-      if (!currentUser || !currentUser.email || !currentUser.emailVerified) {
+      const resolvedEmail = (
+        currentUser?.email ||
+        currentUser?.providerData?.[0]?.email ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+
+      if (!currentUser || !resolvedEmail || !currentUser.emailVerified) {
         setIsAdmin(false);
         setIsRootAdmin(false);
         setAuthChecking(false);
         return;
       }
 
-      const normalized = currentUser.email.trim().toLowerCase();
-      if (normalized === ROOT_ADMIN_EMAIL) {
+      if (resolvedEmail === ROOT_ADMIN_EMAIL) {
         setIsRootAdmin(true);
         setIsAdmin(true);
         setAuthChecking(false);
@@ -139,7 +165,7 @@ export default function App() {
 
       setAuthChecking(true);
       try {
-        const snap = await getDoc(doc(db, 'admins', normalized));
+        const snap = await getDoc(doc(db, 'admins', resolvedEmail));
         if (!cancelled) {
           setIsRootAdmin(false);
           setIsAdmin(snap.exists());
@@ -637,18 +663,82 @@ export default function App() {
 
   const handleGoogleLogin = useCallback(async () => {
     setAuthError(null);
+
+    if (typeof navigator !== 'undefined' && /\bLine\/|\bFBAN|\bFBAV|\bInstagram/i.test(navigator.userAgent)) {
+      setAuthError(
+        'เบราว์เซอร์ภายในแอป LINE ไม่รองรับการเข้าสู่ระบบด้วย Google — กรุณากดคัดลอกลิงก์แล้วนำไปเปิดใน Chrome หรือ Safari แทน'
+      );
+      return;
+    }
+
+    setAuthChecking(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      const signedEmail = (
+        cred.user.email ||
+        cred.user.providerData?.[0]?.email ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+
+      if (signedEmail === ROOT_ADMIN_EMAIL) {
+        if (typeof window !== 'undefined' && checkIsReadOnlyUrl()) {
+          window.history.pushState({}, '', '/');
+          setIsReadOnlyMode(false);
+        }
+      } else if (signedEmail && cred.user.emailVerified) {
+        const snap = await getDoc(doc(db, 'admins', signedEmail));
+        if (snap.exists() && typeof window !== 'undefined' && checkIsReadOnlyUrl()) {
+          window.history.pushState({}, '', '/');
+          setIsReadOnlyMode(false);
+        }
+      }
     } catch (error) {
-      const code = (error as { code?: string })?.code ?? '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        return;
+      const err = error as { code?: string; message?: string };
+      const code = err?.code ?? '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      const inIframe = typeof window !== 'undefined' && window.self !== window.top;
+
+      if (code === 'auth/popup-blocked' && !inIframe) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch {
+          setAuthError(
+            `เบราว์เซอร์บล็อกหน้าต่างเข้าสู่ระบบ Google กรุณาอนุญาตป๊อปอัป (Pop-ups) แล้วลองอีกครั้ง (${code})`
+          );
+          return;
+        }
       }
-      if (code === 'auth/popup-blocked') {
-        setAuthError('เบราว์เซอร์บล็อกหน้าต่างเข้าสู่ระบบ Google กรุณาอนุญาตป๊อปอัปแล้วลองอีกครั้ง');
+
+      if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `โดเมน "${host}" ยังไม่ได้รับอนุญาตใน Firebase Authentication — กรุณาเพิ่ม "${host}" ใน Firebase Console > Authentication > Settings > Authorized domains (${code})`
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          `ยังไม่ได้เปิดใช้งาน Google Sign-In ใน Firebase Console > Authentication > Sign-in method (${code})`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError(
+          `เบราว์เซอร์บล็อกหน้าต่างเข้าสู่ระบบ Google กรุณาอนุญาตป๊อปอัป (Pop-ups) สำหรับเว็บไซต์นี้แล้วลองใหม่ (${code})`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError(
+          `หน้าต่างเข้าสู่ระบบ Google ถูกปิดก่อนเสร็จสิ้น กรุณากดเข้าสู่ระบบใหม่อีกครั้ง (${code})`
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError(
+          `ไม่สามารถเชื่อมต่อบริการเข้าสู่ระบบ Google ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่ (${code})`
+        );
       } else {
-        setAuthError('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่อีกครั้ง');
+        setAuthError(
+          `ไม่สามารถเข้าสู่ระบบด้วย Google ได้ (${code || 'unknown'}): ${err?.message ?? ''}`
+        );
       }
+    } finally {
+      setAuthChecking(false);
     }
   }, []);
 
@@ -699,13 +789,14 @@ export default function App() {
         meetingsByDate={meetingsByDate}
         settings={effectiveSettings}
         dataLoading={(dataLoading && !settings) || !authReady}
-        userEmail={currentUser?.email ?? null}
+        userEmail={currentUser?.email ?? currentUser?.providerData?.[0]?.email ?? null}
         isAdmin={isAdmin}
         authChecking={authChecking}
         authError={authError}
         onGoogleLogin={handleGoogleLogin}
         onLogout={handleLogout}
         onEnterAdmin={handleEnterAdminMode}
+        onDismissAuthError={() => setAuthError(null)}
         onChangeMonth={(y, m) => {
           setViewYear(y);
           setViewMonth(m);

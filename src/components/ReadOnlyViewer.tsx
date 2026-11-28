@@ -10,6 +10,7 @@ import {
   LogIn,
   LogOut,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { CalendarMonthGrid } from './CalendarMonthGrid';
 import { OfflineIndicator } from './OfflineIndicator';
@@ -45,6 +46,7 @@ interface ReadOnlyViewerProps {
   onGoogleLogin?: () => Promise<void>;
   onLogout?: () => Promise<void>;
   onEnterAdmin?: () => void;
+  onDismissAuthError?: () => void;
   onChangeMonth: (year: number, month: number) => void;
   onSelectDate: (dateStr: string) => void;
 }
@@ -68,6 +70,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
   onGoogleLogin,
   onLogout,
   onEnterAdmin,
+  onDismissAuthError,
   onChangeMonth,
   onSelectDate,
 }) => {
@@ -279,9 +282,35 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
       {((userEmail && !isAdmin && !authChecking) || authError) && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
           {authError ? (
-            <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm text-rose-900">
-              <AlertCircle className="w-4 h-4 text-rose-700 shrink-0" />
-              <span>{authError}</span>
+            <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 flex items-start justify-between gap-3 text-xs sm:text-sm text-rose-900">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                <div className="space-y-2 min-w-0">
+                  <p className="leading-relaxed break-words">{authError}</p>
+                  {typeof window !== 'undefined' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(window.location.href);
+                      }}
+                      className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-900 hover:bg-rose-100 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      คัดลอกลิงก์หน้านี้
+                    </button>
+                  )}
+                </div>
+              </div>
+              {onDismissAuthError && (
+                <button
+                  type="button"
+                  onClick={onDismissAuthError}
+                  aria-label="ปิดข้อความแจ้งเตือน"
+                  className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-rose-700 hover:bg-rose-100 shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
           ) : (
             <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
