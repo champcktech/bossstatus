@@ -163,6 +163,51 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DailyMeetings": {
+      "title": "DailyMeetings",
+      "description": "Daily meeting schedule entries for a specific calendar date",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "meetings": {
+          "type": "array",
+          "description": "Bounded list (max 30) of daily meetings {order, time, title, location, attendees, note}"
+        },
+        "copiedToLineAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "workspaceId",
+        "date",
+        "meetings",
+        "copiedToLineAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -183,6 +228,12 @@
         "$ref": "#/entities/DailyRoster"
       },
       "description": "Daily attendance records keyed by YYYY-MM-DD"
+    },
+    "/dailyMeetings/{dateId}": {
+      "schema": {
+        "$ref": "#/entities/DailyMeetings"
+      },
+      "description": "Daily meeting schedule records keyed by YYYY-MM-DD"
     }
   }
 }

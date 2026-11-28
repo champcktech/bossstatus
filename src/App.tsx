@@ -42,9 +42,12 @@ import {
   FIELD_LIMITS,
   INITIAL_EXECUTIVES_SEED,
   sanitizeEntries,
+  sanitizeMeetings,
+  type DailyMeetingsDoc,
   type DailyRosterDoc,
   type ExecutiveDoc,
   type LineFormat,
+  type MeetingEntry,
   type RosterEntry,
   type WorkspaceSettingsDoc,
 } from './types/roster';
@@ -65,6 +68,7 @@ export default function App() {
   const [settings, setSettings] = useState<WorkspaceSettingsDoc | null>(null);
   const [executives, setExecutives] = useState<ExecutiveDoc[]>([]);
   const [rostersByDate, setRostersByDate] = useState<Record<string, DailyRosterDoc>>({});
+  const [meetingsByDate, setMeetingsByDate] = useState<Record<string, DailyMeetingsDoc>>({});
   const [dataLoading, setDataLoading] = useState(true);
 
   const todayISO = getBangkokTodayISO();
@@ -209,10 +213,31 @@ export default function App() {
       }
     );
 
+    const meetingsPath = 'dailyMeetings';
+    const meetingsQuery = query(
+      collection(db, 'dailyMeetings'),
+      where('workspaceId', '==', WORKSPACE_ID)
+    );
+    const unsubMeetings = onSnapshot(
+      meetingsQuery,
+      (snap) => {
+        const map: Record<string, DailyMeetingsDoc> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data() as DailyMeetingsDoc;
+          map[data.date] = data;
+        });
+        setMeetingsByDate(map);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, meetingsPath);
+      }
+    );
+
     return () => {
       unsubSettings();
       unsubExec();
       unsubRosters();
+      unsubMeetings();
     };
   }, []);
 
@@ -306,6 +331,58 @@ export default function App() {
       }
     },
     [rostersByDate]
+  );
+
+  const handleSaveMeetings = useCallback(
+    async (
+      dateStr: string,
+      meetings: MeetingEntry[],
+      copiedToLineAt?: string
+    ) => {
+      const path = `dailyMeetings/${dateStr}`;
+      const ref = doc(db, 'dailyMeetings', dateStr);
+      const cleanedMeetings = sanitizeMeetings(meetings);
+      const existingDoc = meetingsByDate[dateStr];
+
+      try {
+        if (existingDoc) {
+          await updateDoc(ref, {
+            meetings: cleanedMeetings,
+            ...(copiedToLineAt !== undefined ? { copiedToLineAt } : {}),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(ref, {
+            workspaceId: WORKSPACE_ID,
+            date: dateStr,
+            meetings: cleanedMeetings,
+            copiedToLineAt: copiedToLineAt ?? '',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, path);
+      }
+    },
+    [meetingsByDate]
+  );
+
+  const handleMarkMeetingsCopiedToLine = useCallback(
+    async (dateStr: string) => {
+      const existingDoc = meetingsByDate[dateStr];
+      if (!existingDoc) return;
+      const path = `dailyMeetings/${dateStr}`;
+      try {
+        await updateDoc(doc(db, 'dailyMeetings', dateStr), {
+          copiedToLineAt: new Date().toISOString().slice(0, 32),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    [meetingsByDate]
   );
 
   const handleQuickCopyDate = useCallback(
@@ -437,6 +514,7 @@ export default function App() {
         selectedDate={selectedDate}
         todayISO={todayISO}
         rostersByDate={rostersByDate}
+        meetingsByDate={meetingsByDate}
         settings={effectiveSettings}
         dataLoading={dataLoading && !settings}
         onChangeMonth={(y, m) => {
@@ -653,6 +731,7 @@ export default function App() {
                     selectedDate={selectedDate}
                     todayISO={todayISO}
                     rostersByDate={rostersByDate}
+                    meetingsByDate={meetingsByDate}
                     copiedDateFeedback={copiedDateFeedback}
                     onChangeMonth={(y, m) => {
                       setViewYear(y);
@@ -669,6 +748,7 @@ export default function App() {
                   <DailyRosterPanel
                     selectedDate={selectedDate}
                     roster={rostersByDate[selectedDate]}
+                    meetingsDoc={meetingsByDate[selectedDate]}
                     executives={executives}
                     profile={effectiveSettings}
                     previousRoster={previousRoster}
@@ -677,6 +757,8 @@ export default function App() {
                     onUpdateLineFormat={(fmt) =>
                       handleUpdateSettings({ lineFormat: fmt })
                     }
+                    onSaveMeetings={handleSaveMeetings}
+                    onMarkMeetingsCopiedToLine={handleMarkMeetingsCopiedToLine}
                   />
                 </div>
               </div>

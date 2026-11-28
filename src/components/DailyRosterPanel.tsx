@@ -18,13 +18,16 @@ import {
   formatThaiFullDate,
   renderRosterTablePngBlob,
 } from '../lib/thaiCalendar';
+import { DailyMeetingsPanel } from './DailyMeetingsPanel';
 import {
   FIELD_LIMITS,
   REMARK_PRESETS,
   sanitizeEntries,
+  type DailyMeetingsDoc,
   type DailyRosterDoc,
   type ExecutiveDoc,
   type LineFormat,
+  type MeetingEntry,
   type RosterEntry,
   type WorkspaceSettingsDoc,
 } from '../types/roster';
@@ -32,6 +35,7 @@ import {
 interface DailyRosterPanelProps {
   selectedDate: string;
   roster: DailyRosterDoc | undefined;
+  meetingsDoc: DailyMeetingsDoc | undefined;
   executives: ExecutiveDoc[];
   profile: WorkspaceSettingsDoc;
   previousRoster: DailyRosterDoc | undefined;
@@ -43,20 +47,31 @@ interface DailyRosterPanelProps {
   ) => Promise<void>;
   onMarkCopiedToLine: (dateStr: string) => Promise<void>;
   onUpdateLineFormat: (format: LineFormat) => Promise<void>;
+  onSaveMeetings: (
+    dateStr: string,
+    meetings: MeetingEntry[],
+    copiedToLineAt?: string
+  ) => Promise<void>;
+  onMarkMeetingsCopiedToLine: (dateStr: string) => Promise<void>;
 }
 
 type PanelMode = 'edit' | 'table' | 'line';
+type SectionTab = 'roster' | 'meetings';
 
 export const DailyRosterPanel: React.FC<DailyRosterPanelProps> = ({
   selectedDate,
   roster,
+  meetingsDoc,
   executives,
   profile,
   previousRoster,
   onSaveRoster,
   onMarkCopiedToLine,
   onUpdateLineFormat,
+  onSaveMeetings,
+  onMarkMeetingsCopiedToLine,
 }) => {
+  const [sectionTab, setSectionTab] = useState<SectionTab>('roster');
   const [mode, setMode] = useState<PanelMode>('edit');
   const [entries, setEntries] = useState<RosterEntry[]>([]);
   const [dayNote, setDayNote] = useState('');
@@ -231,6 +246,7 @@ export const DailyRosterPanel: React.FC<DailyRosterPanelProps> = ({
   };
 
   const workingCount = entries.filter((e) => e.remark.includes('มาปฏิบัติงาน')).length;
+  const meetingCount = meetingsDoc?.meetings.length ?? 0;
   const lineShareUrl = `https://line.me/R/share?text=${encodeURIComponent(lineText)}`;
 
   return (
@@ -244,56 +260,94 @@ export const DailyRosterPanel: React.FC<DailyRosterPanelProps> = ({
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
               {entries.length > 0
-                ? `ผู้บริหาร ${entries.length} ท่าน · มาปฏิบัติงาน ${workingCount} ท่าน`
-                : 'ยังไม่มีข้อมูลในวันนี้'}
-              {roster?.copiedToLineAt ? ' · ส่ง LINE แล้ว' : ''}
+                ? `ผู้บริหาร ${entries.length} ท่าน (มา ${workingCount})`
+                : 'ยังไม่มีข้อมูลผู้บริหาร'}
+              {` · ประชุม ${meetingCount} วาระ`}
             </p>
           </div>
 
-          {dirty && (
+          {sectionTab === 'roster' && dirty && (
             <span className="text-xs font-medium text-amber-700">
               มีการแก้ไขที่ยังไม่บันทึก
             </span>
           )}
         </div>
 
-        {/* Mode Segmented Tabs */}
-        <div className="mt-3 grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
+        {/* Top-level Section Switcher: Roster vs Meetings */}
+        <div className="mt-3 grid grid-cols-2 gap-1.5 border-b border-slate-200 -mb-4">
           <button
             type="button"
-            onClick={() => setMode('edit')}
-            className={`min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-              mode === 'edit'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+            onClick={() => setSectionTab('roster')}
+            className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+              sectionTab === 'roster'
+                ? 'border-blue-900 text-blue-900'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
-            ลงข้อมูล
+            การปฏิบัติงาน ({entries.length})
           </button>
           <button
             type="button"
-            onClick={() => setMode('table')}
-            className={`min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-              mode === 'table'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+            onClick={() => setSectionTab('meetings')}
+            className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+              sectionTab === 'meetings'
+                ? 'border-indigo-700 text-indigo-800'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
-            แบบฟอร์มตาราง
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('line')}
-            className={`min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-              mode === 'line'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            ข้อความ LINE
+            ข้อมูลประชุม ({meetingCount})
           </button>
         </div>
       </div>
+
+      {sectionTab === 'meetings' ? (
+        <DailyMeetingsPanel
+          selectedDate={selectedDate}
+          meetingsDoc={meetingsDoc}
+          profile={profile}
+          onSaveMeetings={onSaveMeetings}
+          onMarkMeetingsCopiedToLine={onMarkMeetingsCopiedToLine}
+        />
+      ) : (
+        <>
+          {/* Mode Segmented Tabs */}
+          <div className="px-4 sm:px-6 pt-3 pb-0">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setMode('edit')}
+                className={`min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  mode === 'edit'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                ลงข้อมูล
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('table')}
+                className={`min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  mode === 'table'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                แบบฟอร์มตาราง
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('line')}
+                className={`min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  mode === 'line'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                ข้อความ LINE
+              </button>
+            </div>
+          </div>
 
       {/* Mode Body */}
       <div className="p-4 sm:p-6 space-y-4 flex-1">
@@ -651,6 +705,8 @@ export const DailyRosterPanel: React.FC<DailyRosterPanelProps> = ({
           </button>
         </div>
       </div>
+        </>
+      )}
     </section>
   );
 };

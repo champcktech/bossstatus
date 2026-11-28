@@ -5,7 +5,7 @@ import {
   getMonthGridCells,
   THAI_DAYS_SHORT,
 } from '../lib/thaiCalendar';
-import type { DailyRosterDoc } from '../types/roster';
+import type { DailyMeetingsDoc, DailyRosterDoc } from '../types/roster';
 
 interface CalendarMonthGridProps {
   viewYear: number;
@@ -13,6 +13,7 @@ interface CalendarMonthGridProps {
   selectedDate: string;
   todayISO: string;
   rostersByDate: Record<string, DailyRosterDoc>;
+  meetingsByDate?: Record<string, DailyMeetingsDoc>;
   copiedDateFeedback: string | null;
   onChangeMonth: (year: number, month: number) => void;
   onSelectDate: (dateStr: string) => void;
@@ -26,6 +27,7 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   selectedDate,
   todayISO,
   rostersByDate,
+  meetingsByDate = {},
   copiedDateFeedback,
   onChangeMonth,
   onSelectDate,
@@ -125,7 +127,9 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
       <div className="grid grid-cols-7 divide-x divide-y divide-slate-100">
         {cells.map((cell) => {
           const roster = rostersByDate[cell.dateStr];
+          const meetingDoc = meetingsByDate[cell.dateStr];
           const entryCount = roster?.entries.length ?? 0;
+          const meetingCount = meetingDoc?.meetings.length ?? 0;
           const workingCount =
             roster?.entries.filter((e) => e.remark.includes('มาปฏิบัติงาน')).length ?? 0;
           const otherCount = entryCount - workingCount;
@@ -190,27 +194,40 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
                 )}
               </div>
 
-              {entryCount > 0 && (
+              {(entryCount > 0 || meetingCount > 0) && (
                 <div className="mt-1 sm:mt-2">
                   {/* Mobile compact summary */}
-                  <div className="sm:hidden flex items-center justify-center gap-0.5 text-[11px] font-semibold tabular-nums text-emerald-700">
-                    <span>{entryCount}</span>
-                    {isCopiedToLine && <Check className="w-3 h-3 text-[#06C755]" />}
+                  <div className="sm:hidden flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold tabular-nums leading-tight">
+                    {entryCount > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-emerald-700">
+                        <span>{entryCount}</span>
+                        {isCopiedToLine && <Check className="w-2.5 h-2.5 text-[#06C755]" />}
+                      </span>
+                    )}
+                    {meetingCount > 0 && (
+                      <span className="text-indigo-700">ป.{meetingCount}</span>
+                    )}
                   </div>
 
                   {/* Desktop crisp unboxed text summary */}
                   <div className="hidden sm:block space-y-0.5 text-[11px] leading-tight">
-                    <div className="font-semibold text-slate-800 tabular-nums truncate">
-                      {entryCount} ท่าน
-                    </div>
-                    <div className="text-emerald-700 tabular-nums truncate">
-                      มา {workingCount}
-                      {otherCount > 0 ? ` · อื่น ${otherCount}` : ''}
-                    </div>
-                    {isCopiedToLine && (
-                      <div className="inline-flex items-center gap-1 text-[10px] font-medium text-[#059640]">
-                        <Check className="w-3 h-3" />
-                        <span>ส่ง LINE แล้ว</span>
+                    {entryCount > 0 && (
+                      <>
+                        <div className="font-semibold text-slate-800 tabular-nums truncate">
+                          มา {workingCount}/{entryCount}
+                          {otherCount > 0 ? ` · อื่น ${otherCount}` : ''}
+                        </div>
+                        {isCopiedToLine && (
+                          <div className="inline-flex items-center gap-1 text-[10px] font-medium text-[#059640]">
+                            <Check className="w-3 h-3" />
+                            <span>ส่ง LINE แล้ว</span>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {meetingCount > 0 && (
+                      <div className="font-medium text-indigo-700 tabular-nums truncate">
+                        ประชุม {meetingCount} วาระ
                       </div>
                     )}
                   </div>

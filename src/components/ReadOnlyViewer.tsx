@@ -12,10 +12,18 @@ import { OfflineIndicator } from './OfflineIndicator';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
   formatLineMessage,
+  formatMeetingLineMessage,
   formatThaiFullDate,
+  renderMeetingsTablePngBlob,
   renderRosterTablePngBlob,
 } from '../lib/thaiCalendar';
-import { sanitizeEntries, type DailyRosterDoc, type WorkspaceSettingsDoc } from '../types/roster';
+import {
+  sanitizeEntries,
+  sanitizeMeetings,
+  type DailyMeetingsDoc,
+  type DailyRosterDoc,
+  type WorkspaceSettingsDoc,
+} from '../types/roster';
 
 interface ReadOnlyViewerProps {
   viewYear: number;
@@ -23,12 +31,14 @@ interface ReadOnlyViewerProps {
   selectedDate: string;
   todayISO: string;
   rostersByDate: Record<string, DailyRosterDoc>;
+  meetingsByDate: Record<string, DailyMeetingsDoc>;
   settings: WorkspaceSettingsDoc;
   dataLoading: boolean;
   onChangeMonth: (year: number, month: number) => void;
   onSelectDate: (dateStr: string) => void;
 }
 
+type SectionTab = 'roster' | 'meetings';
 type ViewTab = 'table' | 'line';
 
 export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
@@ -37,11 +47,13 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
   selectedDate,
   todayISO,
   rostersByDate,
+  meetingsByDate,
   settings,
   dataLoading,
   onChangeMonth,
   onSelectDate,
 }) => {
+  const [sectionTab, setSectionTab] = useState<SectionTab>('roster');
   const [panelTab, setPanelTab] = useState<ViewTab>('table');
   const [copiedDateFeedback, setCopiedDateFeedback] = useState<string | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -52,7 +64,10 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
   const dayNote = selectedRoster?.dayNote ?? '';
   const workingCount = entries.filter((e) => e.remark.includes('มาปฏิบัติงาน')).length;
 
-  const lineText = formatLineMessage(
+  const selectedMeetingsDoc = meetingsByDate[selectedDate];
+  const meetings = selectedMeetingsDoc?.meetings ?? [];
+
+  const rosterLineText = formatLineMessage(
     selectedDate,
     entries,
     dayNote,
@@ -61,20 +76,39 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
     settings.lineFooter
   );
 
-  const handleCopyText = async (dateStr: string) => {
-    const targetRoster = rostersByDate[dateStr];
-    const targetText = formatLineMessage(
-      dateStr,
-      targetRoster?.entries ?? [],
-      targetRoster?.dayNote ?? '',
-      settings.lineFormat,
-      settings.lineHeader,
-      settings.lineFooter
-    );
+  const meetingLineText = formatMeetingLineMessage(
+    selectedDate,
+    meetings,
+    settings.lineFooter
+  );
+
+  const activeLineText = sectionTab === 'roster' ? rosterLineText : meetingLineText;
+
+  const handleCopyText = async (dateStr: string, targetSection: SectionTab = sectionTab) => {
+    const targetText =
+      targetSection === 'roster'
+        ? formatLineMessage(
+            dateStr,
+            rostersByDate[dateStr]?.entries ?? [],
+            rostersByDate[dateStr]?.dayNote ?? '',
+            settings.lineFormat,
+            settings.lineHeader,
+            settings.lineFooter
+          )
+        : formatMeetingLineMessage(
+            dateStr,
+            meetingsByDate[dateStr]?.meetings ?? [],
+            settings.lineFooter
+          );
+
     try {
       await navigator.clipboard.writeText(targetText);
       setCopiedDateFeedback(dateStr);
-      setCopyFeedback('คัดลอกข้อความลง LINE แล้ว');
+      setCopyFeedback(
+        targetSection === 'roster'
+          ? 'คัดลอกข้อความปฏิบัติงานลง LINE แล้ว'
+          : 'คัดลอกข้อความตารางประชุมลง LINE แล้ว'
+      );
       window.setTimeout(() => {
         setCopiedDateFeedback(null);
         setCopyFeedback(null);
@@ -85,7 +119,10 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
   };
 
   const handleCopyImage = async () => {
-    const blob = await renderRosterTablePngBlob(selectedDate, sanitizeEntries(entries));
+    const blob =
+      sectionTab === 'roster'
+        ? await renderRosterTablePngBlob(selectedDate, sanitizeEntries(entries))
+        : await renderMeetingsTablePngBlob(selectedDate, sanitizeMeetings(meetings));
     if (!blob) return;
     try {
       if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
@@ -100,7 +137,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `roster-${selectedDate}.png`;
+    a.download = `${sectionTab === 'roster' ? 'roster' : 'meetings'}-${selectedDate}.png`;
     a.click();
     URL.revokeObjectURL(url);
     setImageFeedback('ดาวน์โหลดรูปตาราง PNG แล้ว');
@@ -108,17 +145,21 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
   };
 
   const handleDownloadImage = async () => {
-    const blob = await renderRosterTablePngBlob(selectedDate, sanitizeEntries(entries));
+    const blob =
+      sectionTab === 'roster'
+        ? await renderRosterTablePngBlob(selectedDate, sanitizeEntries(entries))
+        : await renderMeetingsTablePngBlob(selectedDate, sanitizeMeetings(meetings));
     if (!blob) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `roster-${selectedDate}.png`;
+    a.download = `${sectionTab === 'roster' ? 'roster' : 'meetings'}-${selectedDate}.png`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const lineShareUrl = `https://line.me/R/share?text=${encodeURIComponent(lineText)}`;
+  const lineShareUrl = `https://line.me/R/share?text=${encodeURIComponent(activeLineText)}`;
+  const hasActiveItems = sectionTab === 'roster' ? entries.length > 0 : meetings.length > 0;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 pb-10">
@@ -137,7 +178,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
           <PWAInstallButton />
           <button
             type="button"
-            onClick={() => void handleCopyText(todayISO)}
+            onClick={() => void handleCopyText(todayISO, 'roster')}
             className="min-h-[40px] inline-flex items-center gap-2 rounded-lg bg-[#06C755] px-4 py-2 text-xs font-semibold text-white hover:bg-[#05B34C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {copiedDateFeedback === todayISO ? (
@@ -184,10 +225,11 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                 selectedDate={selectedDate}
                 todayISO={todayISO}
                 rostersByDate={rostersByDate}
+                meetingsByDate={meetingsByDate}
                 copiedDateFeedback={copiedDateFeedback}
                 onChangeMonth={onChangeMonth}
                 onSelectDate={onSelectDate}
-                onQuickCopyDate={(dateStr) => void handleCopyText(dateStr)}
+                onQuickCopyDate={(dateStr) => void handleCopyText(dateStr, 'roster')}
                 readOnly
               />
             </div>
@@ -200,11 +242,41 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                     {entries.length > 0
-                      ? `ผู้บริหาร ${entries.length} ท่าน · มาปฏิบัติงาน ${workingCount} ท่าน`
-                      : 'ยังไม่มีข้อมูลการปฏิบัติงานในวันนี้'}
+                      ? `ผู้บริหาร ${entries.length} ท่าน (มา ${workingCount})`
+                      : 'ยังไม่มีข้อมูลผู้บริหาร'}
+                    {` · ประชุม ${meetings.length} วาระ`}
                   </p>
 
-                  <div className="mt-3 grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
+                  {/* Top-level Section Tabs: Roster vs Meetings */}
+                  <div className="mt-3 grid grid-cols-2 gap-1.5 border-b border-slate-200 -mb-4">
+                    <button
+                      type="button"
+                      onClick={() => setSectionTab('roster')}
+                      className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                        sectionTab === 'roster'
+                          ? 'border-blue-900 text-blue-900'
+                          : 'border-transparent text-slate-500 hover:text-slate-900'
+                      }`}
+                    >
+                      การปฏิบัติงาน ({entries.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSectionTab('meetings')}
+                      className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                        sectionTab === 'meetings'
+                          ? 'border-indigo-700 text-indigo-800'
+                          : 'border-transparent text-slate-500 hover:text-slate-900'
+                      }`}
+                    >
+                      ตารางประชุม ({meetings.length})
+                    </button>
+                  </div>
+                </div>
+
+                {/* View Mode Tabs */}
+                <div className="px-4 sm:px-6 pt-3 pb-0">
+                  <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
                     <button
                       type="button"
                       onClick={() => setPanelTab('table')}
@@ -233,68 +305,124 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                 <div className="p-4 sm:p-6 space-y-4">
                   {panelTab === 'table' ? (
                     <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse border border-slate-900 text-xs sm:text-sm text-center">
-                          <thead>
-                            <tr>
-                              <th
-                                colSpan={5}
-                                className="border border-slate-900 bg-[#D6FFFF] py-2.5 px-3 font-semibold text-slate-900"
-                              >
-                                {formatThaiFullDate(selectedDate)}
-                              </th>
-                            </tr>
-                            <tr className="bg-[#FFDAD6] text-slate-900 font-semibold">
-                              <th className="border border-slate-900 py-2 px-2">ลำดับ</th>
-                              <th className="border border-slate-900 py-2 px-2">ชื่อ</th>
-                              <th className="border border-slate-900 py-2 px-2">สกุล</th>
-                              <th className="border border-slate-900 py-2 px-2">ตำแหน่ง</th>
-                              <th className="border border-slate-900 py-2 px-2">หมายเหตุ</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {entries.length === 0 ? (
+                      {sectionTab === 'roster' ? (
+                        <div className="overflow-x-auto">
+                          <table className="w-full border-collapse border border-slate-900 text-xs sm:text-sm text-center">
+                            <thead>
                               <tr>
-                                <td
+                                <th
                                   colSpan={5}
-                                  className="border border-slate-900 bg-[#FFFFDB] py-8 text-slate-500"
+                                  className="border border-slate-900 bg-[#D6FFFF] py-2.5 px-3 font-semibold text-slate-900"
                                 >
-                                  ยังไม่มีการบันทึกข้อมูลในวันนี้
-                                </td>
+                                  {formatThaiFullDate(selectedDate)}
+                                </th>
                               </tr>
-                            ) : (
-                              entries.map((entry, idx) => (
-                                <tr key={idx}>
-                                  <td className="border border-slate-900 bg-[#D6DCFF] py-2 px-2 tabular-nums">
-                                    {entry.order || idx + 1}
-                                  </td>
-                                  <td className="border border-slate-900 bg-[#FFFFDB] py-2 px-2">
-                                    {entry.firstName}
-                                  </td>
-                                  <td className="border border-slate-900 bg-[#FFFFDB] py-2 px-2">
-                                    {entry.lastName}
-                                  </td>
-                                  <td className="border border-slate-900 bg-[#FFFFDB] py-2 px-2">
-                                    {entry.position}
-                                  </td>
-                                  <td className="border border-slate-900 bg-[#E2F9E4] py-2 px-2">
-                                    {entry.remark}
+                              <tr className="bg-[#FFDAD6] text-slate-900 font-semibold">
+                                <th className="border border-slate-900 py-2 px-2">ลำดับ</th>
+                                <th className="border border-slate-900 py-2 px-2">ชื่อ</th>
+                                <th className="border border-slate-900 py-2 px-2">สกุล</th>
+                                <th className="border border-slate-900 py-2 px-2">ตำแหน่ง</th>
+                                <th className="border border-slate-900 py-2 px-2">หมายเหตุ</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {entries.length === 0 ? (
+                                <tr>
+                                  <td
+                                    colSpan={5}
+                                    className="border border-slate-900 bg-[#FFFFDB] py-8 text-slate-500"
+                                  >
+                                    ยังไม่มีการบันทึกข้อมูลในวันนี้
                                   </td>
                                 </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
+                              ) : (
+                                entries.map((entry, idx) => (
+                                  <tr key={idx}>
+                                    <td className="border border-slate-900 bg-[#D6DCFF] py-2 px-2 tabular-nums">
+                                      {entry.order || idx + 1}
+                                    </td>
+                                    <td className="border border-slate-900 bg-[#FFFFDB] py-2 px-2">
+                                      {entry.firstName}
+                                    </td>
+                                    <td className="border border-slate-900 bg-[#FFFFDB] py-2 px-2">
+                                      {entry.lastName}
+                                    </td>
+                                    <td className="border border-slate-900 bg-[#FFFFDB] py-2 px-2">
+                                      {entry.position}
+                                    </td>
+                                    <td className="border border-slate-900 bg-[#E2F9E4] py-2 px-2">
+                                      {entry.remark}
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full border-collapse border border-slate-900 text-xs sm:text-sm text-center">
+                            <thead>
+                              <tr>
+                                <th
+                                  colSpan={5}
+                                  className="border border-slate-900 bg-indigo-100 py-2.5 px-3 font-semibold text-slate-900"
+                                >
+                                  กำหนดการประชุม · {formatThaiFullDate(selectedDate)}
+                                </th>
+                              </tr>
+                              <tr className="bg-pink-100 text-slate-900 font-semibold">
+                                <th className="border border-slate-900 py-2 px-2">ลำดับ</th>
+                                <th className="border border-slate-900 py-2 px-2">เวลา</th>
+                                <th className="border border-slate-900 py-2 px-2">หัวข้อการประชุม</th>
+                                <th className="border border-slate-900 py-2 px-2">สถานที่</th>
+                                <th className="border border-slate-900 py-2 px-2">ผู้เข้าร่วม</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {meetings.length === 0 ? (
+                                <tr>
+                                  <td
+                                    colSpan={5}
+                                    className="border border-slate-900 bg-amber-50 py-8 text-slate-500"
+                                  >
+                                    ยังไม่มีกำหนดการประชุมในวันนี้
+                                  </td>
+                                </tr>
+                              ) : (
+                                meetings.map((m, idx) => (
+                                  <tr key={idx}>
+                                    <td className="border border-slate-900 bg-indigo-50 py-2 px-2 tabular-nums">
+                                      {m.order || idx + 1}
+                                    </td>
+                                    <td className="border border-slate-900 bg-white py-2 px-2 whitespace-nowrap">
+                                      {m.time || '-'}
+                                    </td>
+                                    <td className="border border-slate-900 bg-amber-50 py-2 px-2 text-left">
+                                      {m.title || '-'}
+                                    </td>
+                                    <td className="border border-slate-900 bg-white py-2 px-2">
+                                      {m.location || '-'}
+                                    </td>
+                                    <td className="border border-slate-900 bg-emerald-50 py-2 px-2">
+                                      {m.attendees || '-'}
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
 
-                      {dayNote.trim() && (
+                      {sectionTab === 'roster' && dayNote.trim() && (
                         <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
                           <span className="font-semibold text-slate-900">หมายเหตุเพิ่มเติม: </span>
                           {dayNote}
                         </div>
                       )}
 
-                      {entries.length > 0 && (
+                      {hasActiveItems && (
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
@@ -324,7 +452,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                       <textarea
                         readOnly
                         rows={10}
-                        value={lineText}
+                        value={activeLineText}
                         onClick={(e) => (e.target as HTMLTextAreaElement).select()}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-800 leading-relaxed focus:outline-none"
                       />
@@ -341,7 +469,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                   )}
                 </div>
 
-                {entries.length > 0 && (
+                {hasActiveItems && (
                   <div className="px-4 sm:px-6 py-4 border-t border-slate-200 bg-slate-50/70 space-y-2">
                     {copyFeedback && (
                       <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
@@ -351,11 +479,13 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => void handleCopyText(selectedDate)}
+                      onClick={() => void handleCopyText(selectedDate, sectionTab)}
                       className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#06C755] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#05B34C] transition-colors cursor-pointer"
                     >
                       <Copy className="w-4 h-4" />
-                      คัดลอกข้อมูลวันนี้ลง LINE
+                      {sectionTab === 'roster'
+                        ? 'คัดลอกข้อมูลปฏิบัติงานลง LINE'
+                        : 'คัดลอกตารางประชุมลง LINE'}
                     </button>
                   </div>
                 )}

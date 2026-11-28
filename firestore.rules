@@ -94,6 +94,35 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMeetingItem(item) {
+      return item is map
+        && item.keys().hasAll(['order', 'time', 'title', 'location', 'attendees', 'note'])
+        && item.keys().hasOnly(['order', 'time', 'title', 'location', 'attendees', 'note'])
+        && item.order is int && item.order >= 1 && item.order <= 100
+        && item.time is string && item.time.size() >= 0 && item.time.size() <= 40
+        && item.title is string && item.title.size() >= 1 && item.title.size() <= 200
+        && item.location is string && item.location.size() >= 0 && item.location.size() <= 150
+        && item.attendees is string && item.attendees.size() >= 0 && item.attendees.size() <= 200
+        && item.note is string && item.note.size() >= 0 && item.note.size() <= 200;
+    }
+
+    function isValidDailyMeetings(data, dateId) {
+      return data.keys().hasAll([
+          'workspaceId', 'date', 'meetings', 'copiedToLineAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'date', 'meetings', 'copiedToLineAt', 'createdAt', 'updatedAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == 'default'
+        && isValidDateStr(data.date)
+        && data.date == dateId
+        && data.meetings is list && data.meetings.size() <= 30
+        && (data.meetings.size() == 0 || isValidMeetingItem(data.meetings[0]))
+        && data.copiedToLineAt is string && data.copiedToLineAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /settings/{settingId} {
       allow list: if false;
       allow get: if isValidId(settingId) && settingId == 'default';
@@ -146,6 +175,26 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'dayNote', 'copiedToLineAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['copiedToLineAt', 'updatedAt'])
+        );
+      allow delete: if isValidDateStr(dateId) && existing().workspaceId == 'default';
+    }
+
+    match /dailyMeetings/{dateId} {
+      allow list: if resource.data.workspaceId == 'default';
+      allow get: if isValidDateStr(dateId) && resource.data.workspaceId == 'default';
+      allow create: if isValidDateStr(dateId)
+        && isValidDailyMeetings(incoming(), dateId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDateStr(dateId)
+        && isValidDailyMeetings(incoming(), dateId)
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().date == existing().date
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['meetings', 'copiedToLineAt', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['copiedToLineAt', 'updatedAt'])
         );
       allow delete: if isValidDateStr(dateId) && existing().workspaceId == 'default';

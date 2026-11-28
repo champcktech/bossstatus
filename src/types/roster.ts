@@ -20,6 +20,24 @@ export interface DailyRosterDoc {
   updatedAt?: Timestamp;
 }
 
+export interface MeetingEntry {
+  order: number;
+  time: string;
+  title: string;
+  location: string;
+  attendees: string;
+  note: string;
+}
+
+export interface DailyMeetingsDoc {
+  workspaceId: string;
+  date: string; // YYYY-MM-DD
+  meetings: MeetingEntry[];
+  copiedToLineAt: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export interface ExecutiveDoc {
   id: string;
   workspaceId: string;
@@ -53,6 +71,11 @@ export const FIELD_LIMITS = {
   DAY_NOTE_MAX: 500,
   LINE_HEADER_MAX: 120,
   LINE_FOOTER_MAX: 120,
+  MEETING_TIME_MAX: 40,
+  MEETING_TITLE_MAX: 200,
+  MEETING_LOCATION_MAX: 150,
+  MEETING_ATTENDEES_MAX: 200,
+  MEETING_NOTE_MAX: 200,
   MAX_ENTRIES: 30,
   TIME_REGEX: /^([01][0-9]|2[0-3]):[0-5][0-9]$/,
   DATE_REGEX: /^\d{4}-\d{2}-\d{2}$/,
@@ -65,6 +88,13 @@ export const REMARK_PRESETS = [
   'ลาพักผ่อน',
   'ลากิจ',
   'Work from Home',
+] as const;
+
+export const MEETING_TIME_PRESETS = [
+  '09:00 - 11:00 น.',
+  '09:30 - 12:00 น.',
+  '13:30 - 16:00 น.',
+  'ตลอดวัน',
 ] as const;
 
 export const INITIAL_EXECUTIVES_SEED = [
@@ -103,5 +133,19 @@ export function sanitizeEntries(entries: RosterEntry[]): RosterEntry[] {
       lastName: item.lastName.trim().slice(0, FIELD_LIMITS.LAST_NAME_MAX),
       position: item.position.trim().slice(0, FIELD_LIMITS.POSITION_MAX) || '-',
       remark: item.remark.trim().slice(0, FIELD_LIMITS.REMARK_MAX) || 'มาปฏิบัติงาน',
+    }));
+}
+
+export function sanitizeMeetings(meetings: MeetingEntry[]): MeetingEntry[] {
+  return meetings
+    .slice(0, FIELD_LIMITS.MAX_ENTRIES)
+    .filter((item) => item.title.trim().length > 0 || item.time.trim().length > 0 || item.location.trim().length > 0)
+    .map((item, idx) => ({
+      order: idx + 1,
+      time: item.time.trim().slice(0, FIELD_LIMITS.MEETING_TIME_MAX),
+      title: item.title.trim().slice(0, FIELD_LIMITS.MEETING_TITLE_MAX) || 'ประชุม',
+      location: item.location.trim().slice(0, FIELD_LIMITS.MEETING_LOCATION_MAX),
+      attendees: item.attendees.trim().slice(0, FIELD_LIMITS.MEETING_ATTENDEES_MAX),
+      note: item.note.trim().slice(0, FIELD_LIMITS.MEETING_NOTE_MAX),
     }));
 }
