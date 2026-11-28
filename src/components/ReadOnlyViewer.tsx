@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { AttachmentsSection } from './AttachmentsSection';
 import { CalendarMonthGrid } from './CalendarMonthGrid';
 import { OfflineIndicator } from './OfflineIndicator';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -25,6 +26,7 @@ import {
 import {
   sanitizeEntries,
   sanitizeMeetings,
+  type AttachmentDoc,
   type DailyMeetingsDoc,
   type DailyRosterDoc,
   type WorkspaceSettingsDoc,
@@ -37,6 +39,7 @@ interface ReadOnlyViewerProps {
   todayISO: string;
   rostersByDate: Record<string, DailyRosterDoc>;
   meetingsByDate: Record<string, DailyMeetingsDoc>;
+  attachmentsByDate: Record<string, AttachmentDoc[]>;
   settings: WorkspaceSettingsDoc;
   dataLoading: boolean;
   userEmail?: string | null;
@@ -61,6 +64,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
   todayISO,
   rostersByDate,
   meetingsByDate,
+  attachmentsByDate,
   settings,
   dataLoading,
   userEmail = null,
@@ -364,6 +368,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                 todayISO={todayISO}
                 rostersByDate={rostersByDate}
                 meetingsByDate={meetingsByDate}
+                attachmentsByDate={attachmentsByDate}
                 copiedDateFeedback={copiedDateFeedback}
                 onChangeMonth={onChangeMonth}
                 onSelectDate={onSelectDate}
@@ -584,6 +589,13 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                       {imageFeedback && (
                         <p className="text-xs font-medium text-emerald-700">{imageFeedback}</p>
                       )}
+
+                      <AttachmentsSection
+                        date={selectedDate}
+                        section={sectionTab}
+                        attachments={attachmentsByDate[selectedDate] ?? []}
+                        readOnly
+                      />
                     </>
                   ) : (
                     <div className="space-y-3">

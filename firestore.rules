@@ -186,6 +186,38 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAttachmentMeta(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'date', 'section', 'fileName', 'mimeType',
+          'fileSize', 'chunkCount', 'previewDataUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'date', 'section', 'fileName', 'mimeType',
+          'fileSize', 'chunkCount', 'previewDataUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == 'default'
+        && isValidDateStr(data.date)
+        && data.section is string && data.section in ['roster', 'meetings']
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180
+        && data.mimeType is string && data.mimeType in [
+          'application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'
+        ]
+        && data.fileSize is int && data.fileSize >= 1 && data.fileSize <= 5242880
+        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 12
+        && data.previewDataUrl is string && data.previewDataUrl.size() <= 120000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttachmentChunk(data) {
+      return data.keys().hasAll(['workspaceId', 'chunkIndex', 'data', 'createdAt'])
+        && data.keys().hasOnly(['workspaceId', 'chunkIndex', 'data', 'createdAt'])
+        && data.workspaceId is string && data.workspaceId == 'default'
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 11
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 750000
+        && data.createdAt is timestamp;
+    }
+
     // Admin & Data-Entry Helper allowlist (PII protected)
     match /admins/{adminEmail} {
       allow list: if isRootAdmin() && resource.data.workspaceId == 'default';
@@ -310,6 +342,41 @@ service cloud.firestore {
         && isValidDateStr(dateId)
         && isAdmin()
         && existing().workspaceId == 'default';
+    }
+
+    match /attachments/{attachmentId} {
+      allow list: if resource.data.workspaceId == 'default';
+      allow get: if isValidId(attachmentId) && resource.data.workspaceId == 'default';
+      allow create: if isVerifiedUser()
+        && isValidId(attachmentId)
+        && isValidAttachmentMeta(incoming())
+        && isEditorOrAbove()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(attachmentId)
+        && isEditorOrAbove()
+        && existing().workspaceId == 'default';
+
+      match /chunks/{chunkId} {
+        allow list: if resource.data.workspaceId == 'default';
+        allow get: if isValidId(attachmentId) && isValidId(chunkId) && resource.data.workspaceId == 'default';
+        allow create: if isVerifiedUser()
+          && isValidId(attachmentId)
+          && isValidId(chunkId)
+          && isValidAttachmentChunk(incoming())
+          && isEditorOrAbove()
+          && exists(/databases/$(database)/documents/attachments/$(attachmentId))
+          && get(/databases/$(database)/documents/attachments/$(attachmentId)).data.workspaceId == 'default'
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(attachmentId)
+          && isValidId(chunkId)
+          && isEditorOrAbove()
+          && existing().workspaceId == 'default';
+      }
     }
   }
 }

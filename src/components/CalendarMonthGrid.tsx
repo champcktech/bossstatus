@@ -1,11 +1,11 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, Check, Copy } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, Copy, Paperclip } from 'lucide-react';
 import {
   formatThaiMonthYear,
   getMonthGridCells,
   THAI_DAYS_SHORT,
 } from '../lib/thaiCalendar';
-import type { DailyMeetingsDoc, DailyRosterDoc } from '../types/roster';
+import type { AttachmentDoc, DailyMeetingsDoc, DailyRosterDoc } from '../types/roster';
 
 interface CalendarMonthGridProps {
   viewYear: number;
@@ -14,6 +14,7 @@ interface CalendarMonthGridProps {
   todayISO: string;
   rostersByDate: Record<string, DailyRosterDoc>;
   meetingsByDate?: Record<string, DailyMeetingsDoc>;
+  attachmentsByDate?: Record<string, AttachmentDoc[]>;
   copiedDateFeedback: string | null;
   onChangeMonth: (year: number, month: number) => void;
   onSelectDate: (dateStr: string) => void;
@@ -28,6 +29,7 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   todayISO,
   rostersByDate,
   meetingsByDate = {},
+  attachmentsByDate = {},
   copiedDateFeedback,
   onChangeMonth,
   onSelectDate,
@@ -128,6 +130,7 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
         {cells.map((cell) => {
           const roster = rostersByDate[cell.dateStr];
           const meetingDoc = meetingsByDate[cell.dateStr];
+          const attachmentCount = attachmentsByDate[cell.dateStr]?.length ?? 0;
           const entryCount = roster?.entries.length ?? 0;
           const meetingCount = meetingDoc?.meetings.length ?? 0;
           const workingCount =
@@ -194,7 +197,7 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
                 )}
               </div>
 
-              {(entryCount > 0 || meetingCount > 0) && (
+              {(entryCount > 0 || meetingCount > 0 || attachmentCount > 0) && (
                 <div className="mt-1 sm:mt-2">
                   {/* Mobile compact summary */}
                   <div className="sm:hidden flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold tabular-nums leading-tight">
@@ -206,6 +209,12 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
                     )}
                     {meetingCount > 0 && (
                       <span className="text-indigo-700">ป.{meetingCount}</span>
+                    )}
+                    {attachmentCount > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-slate-500">
+                        <Paperclip className="w-2.5 h-2.5" />
+                        <span>{attachmentCount}</span>
+                      </span>
                     )}
                   </div>
 
@@ -228,6 +237,12 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
                     {meetingCount > 0 && (
                       <div className="font-medium text-indigo-700 tabular-nums truncate">
                         ประชุม {meetingCount} วาระ
+                      </div>
+                    )}
+                    {attachmentCount > 0 && (
+                      <div className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 tabular-nums">
+                        <Paperclip className="w-3 h-3" />
+                        <span>ไฟล์แนบ {attachmentCount}</span>
                       </div>
                     )}
                   </div>

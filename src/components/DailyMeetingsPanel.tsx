@@ -16,11 +16,14 @@ import {
   formatThaiFullDate,
   renderMeetingsTablePngBlob,
 } from '../lib/thaiCalendar';
+import { AttachmentsSection } from './AttachmentsSection';
 import {
   FIELD_LIMITS,
   MEETING_LOCATION_PRESETS,
   MEETING_TIME_PRESETS,
   sanitizeMeetings,
+  type AttachmentDoc,
+  type AttachmentSection,
   type DailyMeetingsDoc,
   type MeetingEntry,
   type WorkspaceSettingsDoc,
@@ -29,6 +32,7 @@ import {
 interface DailyMeetingsPanelProps {
   selectedDate: string;
   meetingsDoc: DailyMeetingsDoc | undefined;
+  attachments: AttachmentDoc[];
   profile: WorkspaceSettingsDoc;
   onSaveMeetings: (
     dateStr: string,
@@ -36,6 +40,12 @@ interface DailyMeetingsPanelProps {
     copiedToLineAt?: string
   ) => Promise<void>;
   onMarkMeetingsCopiedToLine: (dateStr: string) => Promise<void>;
+  onUploadAttachments: (
+    dateStr: string,
+    section: AttachmentSection,
+    files: FileList
+  ) => Promise<void>;
+  onDeleteAttachment: (attachment: AttachmentDoc) => Promise<void>;
 }
 
 type MeetingMode = 'edit' | 'table' | 'line';
@@ -115,9 +125,12 @@ function formatMeetingTimeRange(start: string, end: string): string {
 export const DailyMeetingsPanel: React.FC<DailyMeetingsPanelProps> = ({
   selectedDate,
   meetingsDoc,
+  attachments,
   profile,
   onSaveMeetings,
   onMarkMeetingsCopiedToLine,
+  onUploadAttachments,
+  onDeleteAttachment,
 }) => {
   const [mode, setMode] = useState<MeetingMode>('edit');
   const [meetings, setMeetings] = useState<MeetingEntry[]>([]);
@@ -624,6 +637,14 @@ export const DailyMeetingsPanel: React.FC<DailyMeetingsPanelProps> = ({
                 ))}
               </div>
             )}
+
+            <AttachmentsSection
+              date={selectedDate}
+              section="meetings"
+              attachments={attachments}
+              onUploadFiles={onUploadAttachments}
+              onDeleteAttachment={onDeleteAttachment}
+            />
           </>
         )}
 
@@ -702,6 +723,13 @@ export const DailyMeetingsPanel: React.FC<DailyMeetingsPanelProps> = ({
             {imageFeedback && (
               <p className="text-xs font-medium text-emerald-700">{imageFeedback}</p>
             )}
+
+            <AttachmentsSection
+              date={selectedDate}
+              section="meetings"
+              attachments={attachments}
+              readOnly
+            />
           </div>
         )}
 

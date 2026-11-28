@@ -55,12 +55,18 @@ import {
   getBangkokTodayISO,
 } from './lib/thaiCalendar';
 import {
+  deleteAttachmentFromFirestore,
+  uploadAttachmentToFirestore,
+} from './lib/attachments';
+import {
   FIELD_LIMITS,
   INITIAL_EXECUTIVES_SEED,
   sanitizeEntries,
   sanitizeMeetings,
   type AccessRole,
   type AdminUserDoc,
+  type AttachmentDoc,
+  type AttachmentSection,
   type DailyMeetingsDoc,
   type DailyRosterDoc,
   type ExecutiveDoc,
@@ -99,6 +105,7 @@ export default function App() {
   const [admins, setAdmins] = useState<AdminUserDoc[]>([]);
   const [rostersByDate, setRostersByDate] = useState<Record<string, DailyRosterDoc>>({});
   const [meetingsByDate, setMeetingsByDate] = useState<Record<string, DailyMeetingsDoc>>({});
+  const [attachmentsByDate, setAttachmentsByDate] = useState<Record<string, AttachmentDoc[]>>({});
   const [dataLoading, setDataLoading] = useState(true);
 
   const todayISO = getBangkokTodayISO();
@@ -323,10 +330,40 @@ export default function App() {
       }
     );
 
+    const attachmentsPath = 'attachments';
+    const attachmentsQuery = query(
+      collection(db, 'attachments'),
+      where('workspaceId', '==', WORKSPACE_ID)
+    );
+    const unsubAttachments = onSnapshot(
+      attachmentsQuery,
+      (snap) => {
+        const map: Record<string, AttachmentDoc[]> = {};
+        snap.docs.forEach((d) => {
+          const item: AttachmentDoc = {
+            id: d.id,
+            ...(d.data() as Omit<AttachmentDoc, 'id'>),
+          };
+          if (!map[item.date]) {
+            map[item.date] = [];
+          }
+          map[item.date].push(item);
+        });
+        Object.values(map).forEach((list) =>
+          list.sort((a, b) => a.id.localeCompare(b.id))
+        );
+        setAttachmentsByDate(map);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, attachmentsPath);
+      }
+    );
+
     return () => {
       unsubSettings();
       unsubRosters();
       unsubMeetings();
+      unsubAttachments();
     };
   }, []);
 
@@ -535,6 +572,29 @@ export default function App() {
     },
     [meetingsByDate]
   );
+
+  const handleUploadAttachments = useCallback(
+    async (dateStr: string, section: AttachmentSection, files: FileList) => {
+      const existing = (attachmentsByDate[dateStr] ?? []).filter(
+        (a) => a.section === section
+      );
+      const remaining = FIELD_LIMITS.ATTACHMENT_MAX_PER_SECTION - existing.length;
+      if (remaining <= 0) {
+        throw new Error(
+          `แนบได้สูงสุด ${FIELD_LIMITS.ATTACHMENT_MAX_PER_SECTION} ไฟล์ต่อรายการต่อวัน`
+        );
+      }
+      const selectedFiles = Array.from(files).slice(0, remaining);
+      for (const file of selectedFiles) {
+        await uploadAttachmentToFirestore(dateStr, section, file);
+      }
+    },
+    [attachmentsByDate]
+  );
+
+  const handleDeleteAttachment = useCallback(async (attachment: AttachmentDoc) => {
+    await deleteAttachmentFromFirestore(attachment);
+  }, []);
 
   const handleQuickCopyDate = useCallback(
     async (dateStr: string) => {
@@ -798,6 +858,7 @@ export default function App() {
         todayISO={todayISO}
         rostersByDate={rostersByDate}
         meetingsByDate={meetingsByDate}
+        attachmentsByDate={attachmentsByDate}
         settings={effectiveSettings}
         dataLoading={(dataLoading && !settings) || !authReady}
         userEmail={currentUser?.email ?? currentUser?.providerData?.[0]?.email ?? null}
@@ -1044,6 +1105,7 @@ export default function App() {
                     todayISO={todayISO}
                     rostersByDate={rostersByDate}
                     meetingsByDate={meetingsByDate}
+                    attachmentsByDate={attachmentsByDate}
                     copiedDateFeedback={copiedDateFeedback}
                     onChangeMonth={(y, m) => {
                       setViewYear(y);
@@ -1061,6 +1123,7 @@ export default function App() {
                     selectedDate={selectedDate}
                     roster={rostersByDate[selectedDate]}
                     meetingsDoc={meetingsByDate[selectedDate]}
+                    attachments={attachmentsByDate[selectedDate] ?? []}
                     executives={executives}
                     profile={effectiveSettings}
                     previousRoster={previousRoster}
@@ -1075,6 +1138,8 @@ export default function App() {
                     }}
                     onSaveMeetings={handleSaveMeetings}
                     onMarkMeetingsCopiedToLine={handleMarkMeetingsCopiedToLine}
+                    onUploadAttachments={handleUploadAttachments}
+                    onDeleteAttachment={handleDeleteAttachment}
                   />
                 </div>
               </div>

@@ -259,6 +259,102 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AttachmentMeta": {
+      "title": "AttachmentMeta",
+      "description": "Metadata and optional image thumbnail for a PDF or image file attached to a daily record",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "section": {
+          "type": "string",
+          "enum": ["roster", "meetings"]
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"]
+        },
+        "fileSize": {
+          "type": "integer"
+        },
+        "chunkCount": {
+          "type": "integer"
+        },
+        "previewDataUrl": {
+          "type": "string",
+          "maxLength": 120000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "workspaceId",
+        "date",
+        "section",
+        "fileName",
+        "mimeType",
+        "fileSize",
+        "chunkCount",
+        "previewDataUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AttachmentChunk": {
+      "title": "AttachmentChunk",
+      "description": "Bounded base64 slice of an attached PDF or image file stored under an AttachmentMeta document",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 750000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "workspaceId",
+        "chunkIndex",
+        "data",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -284,13 +380,25 @@
       "schema": {
         "$ref": "#/entities/DailyRoster"
       },
-      "description": "Daily attendance records keyed by YYYY-MM-DD (public read-only, admin write)"
+      "description": "Daily attendance records keyed by YYYY-MM-DD (public read-only, admin/editor write)"
     },
     "/dailyMeetings/{dateId}": {
       "schema": {
         "$ref": "#/entities/DailyMeetings"
       },
-      "description": "Daily meeting schedule records keyed by YYYY-MM-DD (public read-only, admin write)"
+      "description": "Daily meeting schedule records keyed by YYYY-MM-DD (public read-only, admin/editor write)"
+    },
+    "/attachments/{attachmentId}": {
+      "schema": {
+        "$ref": "#/entities/AttachmentMeta"
+      },
+      "description": "PDF and image attachment metadata keyed by ID (public read-only, admin/editor create & delete)"
+    },
+    "/attachments/{attachmentId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/AttachmentChunk"
+      },
+      "description": "Bounded base64 chunks of attachment files (public read-only, admin/editor create & delete with parent check)"
     }
   }
 }

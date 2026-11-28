@@ -18,11 +18,14 @@ import {
   formatThaiFullDate,
   renderRosterTablePngBlob,
 } from '../lib/thaiCalendar';
+import { AttachmentsSection } from './AttachmentsSection';
 import { DailyMeetingsPanel } from './DailyMeetingsPanel';
 import {
   FIELD_LIMITS,
   REMARK_PRESETS,
   sanitizeEntries,
+  type AttachmentDoc,
+  type AttachmentSection,
   type DailyMeetingsDoc,
   type DailyRosterDoc,
   type ExecutiveDoc,
@@ -36,6 +39,7 @@ interface DailyRosterPanelProps {
   selectedDate: string;
   roster: DailyRosterDoc | undefined;
   meetingsDoc: DailyMeetingsDoc | undefined;
+  attachments: AttachmentDoc[];
   executives: ExecutiveDoc[];
   profile: WorkspaceSettingsDoc;
   previousRoster: DailyRosterDoc | undefined;
@@ -53,6 +57,12 @@ interface DailyRosterPanelProps {
     copiedToLineAt?: string
   ) => Promise<void>;
   onMarkMeetingsCopiedToLine: (dateStr: string) => Promise<void>;
+  onUploadAttachments: (
+    dateStr: string,
+    section: AttachmentSection,
+    files: FileList
+  ) => Promise<void>;
+  onDeleteAttachment: (attachment: AttachmentDoc) => Promise<void>;
 }
 
 type PanelMode = 'edit' | 'table' | 'line';
@@ -62,6 +72,7 @@ export const DailyRosterPanel: React.FC<DailyRosterPanelProps> = ({
   selectedDate,
   roster,
   meetingsDoc,
+  attachments,
   executives,
   profile,
   previousRoster,
@@ -70,6 +81,8 @@ export const DailyRosterPanel: React.FC<DailyRosterPanelProps> = ({
   onUpdateLineFormat,
   onSaveMeetings,
   onMarkMeetingsCopiedToLine,
+  onUploadAttachments,
+  onDeleteAttachment,
 }) => {
   const [sectionTab, setSectionTab] = useState<SectionTab>('roster');
   const [mode, setMode] = useState<PanelMode>('edit');
@@ -304,9 +317,12 @@ export const DailyRosterPanel: React.FC<DailyRosterPanelProps> = ({
         <DailyMeetingsPanel
           selectedDate={selectedDate}
           meetingsDoc={meetingsDoc}
+          attachments={attachments}
           profile={profile}
           onSaveMeetings={onSaveMeetings}
           onMarkMeetingsCopiedToLine={onMarkMeetingsCopiedToLine}
+          onUploadAttachments={onUploadAttachments}
+          onDeleteAttachment={onDeleteAttachment}
         />
       ) : (
         <>
@@ -541,6 +557,14 @@ export const DailyRosterPanel: React.FC<DailyRosterPanelProps> = ({
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-800 focus:outline-none"
               />
             </div>
+
+            <AttachmentsSection
+              date={selectedDate}
+              section="roster"
+              attachments={attachments}
+              onUploadFiles={onUploadAttachments}
+              onDeleteAttachment={onDeleteAttachment}
+            />
           </>
         )}
 
@@ -622,6 +646,13 @@ export const DailyRosterPanel: React.FC<DailyRosterPanelProps> = ({
             {imageFeedback && (
               <p className="text-xs font-medium text-emerald-700">{imageFeedback}</p>
             )}
+
+            <AttachmentsSection
+              date={selectedDate}
+              section="roster"
+              attachments={attachments}
+              readOnly
+            />
           </div>
         )}
 

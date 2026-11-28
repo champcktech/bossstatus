@@ -75,6 +75,29 @@ export interface AdminUserDoc {
   updatedAt?: Timestamp;
 }
 
+export type AttachmentSection = 'roster' | 'meetings';
+
+export type AttachmentMimeType =
+  | 'application/pdf'
+  | 'image/jpeg'
+  | 'image/png'
+  | 'image/webp'
+  | 'image/gif';
+
+export interface AttachmentDoc {
+  id: string;
+  workspaceId: string;
+  date: string; // YYYY-MM-DD
+  section: AttachmentSection;
+  fileName: string;
+  mimeType: AttachmentMimeType;
+  fileSize: number;
+  chunkCount: number;
+  previewDataUrl: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 // Validation limits synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const FIELD_LIMITS = {
   FIRST_NAME_MAX: 100,
@@ -91,6 +114,13 @@ export const FIELD_LIMITS = {
   MEETING_NOTE_MAX: 200,
   ADMIN_EMAIL_MAX: 128,
   ADMIN_LABEL_MAX: 100,
+  ATTACHMENT_FILE_NAME_MAX: 180,
+  ATTACHMENT_FILE_SIZE_MAX: 5242880,
+  ATTACHMENT_RAW_UPLOAD_MAX: 4.5 * 1024 * 1024,
+  ATTACHMENT_CHUNK_CHARS: 650000,
+  ATTACHMENT_MAX_CHUNKS: 12,
+  ATTACHMENT_PREVIEW_MAX: 120000,
+  ATTACHMENT_MAX_PER_SECTION: 5,
   MAX_ENTRIES: 30,
   TIME_REGEX: /^([01][0-9]|2[0-3]):[0-5][0-9]$/,
   DATE_REGEX: /^\d{4}-\d{2}-\d{2}$/,

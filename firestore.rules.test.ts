@@ -137,4 +137,36 @@ export const SECURITY_RULE_CASES: SecurityRuleTestCase[] = [
     },
     expectedStatus: 403,
   },
+  {
+    id: 14,
+    name: 'Disallowed Attachment MIME Type (text/html) Rejected',
+    auth: { email: 'champ5698@gmail.com', emailVerified: true },
+    method: 'POST',
+    path: 'attachments/att_xss_1',
+    payload: {
+      workspaceId: 'default',
+      date: '2026-11-27',
+      section: 'meetings',
+      fileName: 'bad.html',
+      mimeType: 'text/html',
+      fileSize: 100,
+      chunkCount: 1,
+      previewDataUrl: '',
+    },
+    expectedStatus: 403,
+  },
+  {
+    id: 15,
+    name: 'Orphaned Attachment Chunk Without Parent Rejected',
+    auth: { email: 'champ5698@gmail.com', emailVerified: true },
+    method: 'POST',
+    path: 'attachments/missing_parent/chunks/chunk_0',
+    payload: {
+      workspaceId: 'default',
+      chunkIndex: 0,
+      data: 'AA==',
+    },
+    expectedStatus: 403,
+  },
 ];
+
