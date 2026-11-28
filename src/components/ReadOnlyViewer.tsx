@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
   Check,
   Copy,
   Download,
   ExternalLink,
   Eye,
   Image as ImageIcon,
+  LogIn,
+  LogOut,
+  ShieldCheck,
 } from 'lucide-react';
 import { CalendarMonthGrid } from './CalendarMonthGrid';
 import { OfflineIndicator } from './OfflineIndicator';
@@ -34,6 +38,13 @@ interface ReadOnlyViewerProps {
   meetingsByDate: Record<string, DailyMeetingsDoc>;
   settings: WorkspaceSettingsDoc;
   dataLoading: boolean;
+  userEmail?: string | null;
+  isAdmin?: boolean;
+  authChecking?: boolean;
+  authError?: string | null;
+  onGoogleLogin?: () => Promise<void>;
+  onLogout?: () => Promise<void>;
+  onEnterAdmin?: () => void;
   onChangeMonth: (year: number, month: number) => void;
   onSelectDate: (dateStr: string) => void;
 }
@@ -50,6 +61,13 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
   meetingsByDate,
   settings,
   dataLoading,
+  userEmail = null,
+  isAdmin = false,
+  authChecking = false,
+  authError = null,
+  onGoogleLogin,
+  onLogout,
+  onEnterAdmin,
   onChangeMonth,
   onSelectDate,
 }) => {
@@ -174,8 +192,34 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
           <span>หน้าแสดงผลอย่างเดียว · อัปเดตข้อมูลอัตโนมัติ</span>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <PWAInstallButton />
+          {isAdmin && onEnterAdmin ? (
+            <button
+              type="button"
+              onClick={onEnterAdmin}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-blue-900/20 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              กลับหน้าจัดการ (Admin)
+            </button>
+          ) : (
+            onGoogleLogin && (
+              <button
+                type="button"
+                disabled={authChecking}
+                onClick={() => void onGoogleLogin()}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogIn className="w-4 h-4 text-blue-900" />
+                {authChecking
+                  ? 'กำลังตรวจสอบ...'
+                  : userEmail
+                  ? 'เปลี่ยนบัญชี Google'
+                  : 'เข้าสู่ระบบ Admin'}
+              </button>
+            )
+          )}
           <button
             type="button"
             onClick={() => void handleCopyText(todayISO, 'roster')}
@@ -197,17 +241,82 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
       </header>
 
       {/* Mobile Compact Top Bar */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 flex items-center justify-between gap-3">
+      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Eye className="w-4 h-4 text-blue-900 shrink-0" />
           <span className="text-sm font-bold text-slate-900 truncate">
             ปฏิทินปฏิบัติงาน (ดูอย่างเดียว)
           </span>
         </div>
-        <div className="shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isAdmin && onEnterAdmin ? (
+            <button
+              type="button"
+              onClick={onEnterAdmin}
+              className="min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-blue-900 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Admin
+            </button>
+          ) : (
+            onGoogleLogin && (
+              <button
+                type="button"
+                disabled={authChecking}
+                onClick={() => void onGoogleLogin()}
+                className="min-h-[38px] inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5 text-blue-900" />
+                Admin
+              </button>
+            )
+          )}
           <PWAInstallButton />
         </div>
       </header>
+
+      {/* Non-admin or Auth error notice */}
+      {((userEmail && !isAdmin && !authChecking) || authError) && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          {authError ? (
+            <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm text-rose-900">
+              <AlertCircle className="w-4 h-4 text-rose-700 shrink-0" />
+              <span>{authError}</span>
+            </div>
+          ) : (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs sm:text-sm text-amber-950">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  บัญชี <strong className="font-semibold">{userEmail}</strong> ไม่มีสิทธิ์ Admin — แสดงผลในโหมดดูอย่างเดียวเท่านั้น
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {onGoogleLogin && (
+                  <button
+                    type="button"
+                    onClick={() => void onGoogleLogin()}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    สลับบัญชี Google
+                  </button>
+                )}
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={() => void onLogout()}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    ออกจากระบบ
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">

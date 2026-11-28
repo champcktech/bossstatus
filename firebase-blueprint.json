@@ -1,5 +1,51 @@
 {
   "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Google account email granted admin write privileges for the workspace",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "workspaceId",
+        "email",
+        "label",
+        "addedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "WorkspaceSettings": {
       "title": "WorkspaceSettings",
       "description": "Shared workspace settings for morning notifications and LINE message formatting",
@@ -211,29 +257,35 @@
     }
   },
   "firestore": {
+    "/admins/{adminEmail}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Admin allowlist keyed by lowercase Google email; no public registration allowed"
+    },
     "/settings/{settingId}": {
       "schema": {
         "$ref": "#/entities/WorkspaceSettings"
       },
-      "description": "Workspace notification and LINE export settings (no PII stored)"
+      "description": "Workspace notification and LINE export settings (public read-only, admin write)"
     },
     "/executives/{execId}": {
       "schema": {
         "$ref": "#/entities/Executive"
       },
-      "description": "Master list of executives in the shared roster"
+      "description": "Master list of executives in the shared roster (admin write)"
     },
     "/dailyRosters/{dateId}": {
       "schema": {
         "$ref": "#/entities/DailyRoster"
       },
-      "description": "Daily attendance records keyed by YYYY-MM-DD"
+      "description": "Daily attendance records keyed by YYYY-MM-DD (public read-only, admin write)"
     },
     "/dailyMeetings/{dateId}": {
       "schema": {
         "$ref": "#/entities/DailyMeetings"
       },
-      "description": "Daily meeting schedule records keyed by YYYY-MM-DD"
+      "description": "Daily meeting schedule records keyed by YYYY-MM-DD (public read-only, admin write)"
     }
   }
 }

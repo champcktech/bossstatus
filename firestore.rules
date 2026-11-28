@@ -10,6 +10,13 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 128
+        && email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -18,12 +25,54 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isRootAdmin() {
+      return isVerifiedUser() && userEmail() == 'champ5698@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isRootAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(userEmail()))
+      );
+    }
+
     function isValidDateStr(d) {
       return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
     function isValidTimeStr(t) {
       return t is string && t.size() == 5 && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidAdminUser(data, adminEmail) {
+      return data.keys().hasAll([
+          'workspaceId', 'email', 'label', 'addedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'email', 'label', 'addedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == 'default'
+        && isValidEmail(adminEmail)
+        && isValidEmail(data.email)
+        && data.email == adminEmail
+        && data.label is string && data.label.size() <= 100
+        && data.addedBy is string && data.addedBy.size() >= 5 && data.addedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidWorkspaceSettings(data, settingId) {
@@ -123,15 +172,43 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Admin allowlist (PII protected: root admin manages, signed-in users can check only their own email doc)
+    match /admins/{adminEmail} {
+      allow list: if isRootAdmin() && resource.data.workspaceId == 'default';
+      allow get: if isVerifiedUser()
+        && isValidEmail(adminEmail)
+        && (adminEmail == userEmail() || isRootAdmin());
+      allow create: if isRootAdmin()
+        && isValidEmail(adminEmail)
+        && isValidAdminUser(incoming(), adminEmail)
+        && incoming().addedBy == userEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isRootAdmin()
+        && isValidEmail(adminEmail)
+        && isValidAdminUser(incoming(), adminEmail)
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().email == existing().email
+        && incoming().addedBy == existing().addedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'updatedAt']);
+      allow delete: if isRootAdmin() && isValidEmail(adminEmail) && existing().workspaceId == 'default';
+    }
+
     match /settings/{settingId} {
       allow list: if false;
       allow get: if isValidId(settingId) && settingId == 'default';
-      allow create: if isValidId(settingId)
+      allow create: if isVerifiedUser()
+        && isValidId(settingId)
         && isValidWorkspaceSettings(incoming(), settingId)
+        && isAdmin()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(settingId)
+      allow update: if isVerifiedUser()
+        && isValidId(settingId)
         && isValidWorkspaceSettings(incoming(), settingId)
+        && isAdmin()
         && incoming().workspaceId == existing().workspaceId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
@@ -145,30 +222,41 @@ service cloud.firestore {
     match /executives/{execId} {
       allow list: if resource.data.workspaceId == 'default';
       allow get: if isValidId(execId) && resource.data.workspaceId == 'default';
-      allow create: if isValidId(execId)
+      allow create: if isVerifiedUser()
+        && isValidId(execId)
         && isValidExecutive(incoming())
+        && isAdmin()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(execId)
+      allow update: if isVerifiedUser()
+        && isValidId(execId)
         && isValidExecutive(incoming())
+        && isAdmin()
         && incoming().workspaceId == existing().workspaceId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'firstName', 'lastName', 'position', 'defaultRemark', 'sortOrder', 'isActive', 'updatedAt'
         ]);
-      allow delete: if isValidId(execId) && existing().workspaceId == 'default';
+      allow delete: if isVerifiedUser()
+        && isValidId(execId)
+        && isAdmin()
+        && existing().workspaceId == 'default';
     }
 
     match /dailyRosters/{dateId} {
       allow list: if resource.data.workspaceId == 'default';
       allow get: if isValidDateStr(dateId) && resource.data.workspaceId == 'default';
-      allow create: if isValidDateStr(dateId)
+      allow create: if isVerifiedUser()
+        && isValidDateStr(dateId)
         && isValidDailyRoster(incoming(), dateId)
+        && isAdmin()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidDateStr(dateId)
+      allow update: if isVerifiedUser()
+        && isValidDateStr(dateId)
         && isValidDailyRoster(incoming(), dateId)
+        && isAdmin()
         && incoming().workspaceId == existing().workspaceId
         && incoming().date == existing().date
         && incoming().createdAt == existing().createdAt
@@ -177,18 +265,25 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'dayNote', 'copiedToLineAt', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['copiedToLineAt', 'updatedAt'])
         );
-      allow delete: if isValidDateStr(dateId) && existing().workspaceId == 'default';
+      allow delete: if isVerifiedUser()
+        && isValidDateStr(dateId)
+        && isAdmin()
+        && existing().workspaceId == 'default';
     }
 
     match /dailyMeetings/{dateId} {
       allow list: if resource.data.workspaceId == 'default';
       allow get: if isValidDateStr(dateId) && resource.data.workspaceId == 'default';
-      allow create: if isValidDateStr(dateId)
+      allow create: if isVerifiedUser()
+        && isValidDateStr(dateId)
         && isValidDailyMeetings(incoming(), dateId)
+        && isAdmin()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidDateStr(dateId)
+      allow update: if isVerifiedUser()
+        && isValidDateStr(dateId)
         && isValidDailyMeetings(incoming(), dateId)
+        && isAdmin()
         && incoming().workspaceId == existing().workspaceId
         && incoming().date == existing().date
         && incoming().createdAt == existing().createdAt
@@ -197,7 +292,10 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['meetings', 'copiedToLineAt', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['copiedToLineAt', 'updatedAt'])
         );
-      allow delete: if isValidDateStr(dateId) && existing().workspaceId == 'default';
+      allow delete: if isVerifiedUser()
+        && isValidDateStr(dateId)
+        && isAdmin()
+        && existing().workspaceId == 'default';
     }
   }
 }

@@ -1,12 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Check, Save, Send, Server } from 'lucide-react';
+import { Bell, Check, Plus, Save, Send, Server, ShieldCheck, Trash2 } from 'lucide-react';
 import type { NotificationPermState } from '../hooks/useMorningNotification';
-import { FIELD_LIMITS, type LineFormat, type WorkspaceSettingsDoc } from '../types/roster';
+import { ROOT_ADMIN_EMAIL } from '../lib/firebase';
+import {
+  FIELD_LIMITS,
+  type AdminUserDoc,
+  type LineFormat,
+  type WorkspaceSettingsDoc,
+} from '../types/roster';
 
 interface NotificationSettingsViewProps {
   profile: WorkspaceSettingsDoc;
   permission: NotificationPermState;
   lastTriggeredDate: string;
+  currentUserEmail: string | null;
+  isRootAdmin: boolean;
+  admins: AdminUserDoc[];
+  onAddAdmin: (email: string, label: string) => Promise<void>;
+  onDeleteAdmin: (email: string) => Promise<void>;
   onRequestPermission: () => Promise<NotificationPermState>;
   onTriggerTest: () => Promise<boolean>;
   onSaveSettings: (updates: {
@@ -22,6 +33,11 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
   profile,
   permission,
   lastTriggeredDate,
+  currentUserEmail,
+  isRootAdmin,
+  admins,
+  onAddAdmin,
+  onDeleteAdmin,
   onRequestPermission,
   onTriggerTest,
   onSaveSettings,
@@ -34,6 +50,11 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [testFeedback, setTestFeedback] = useState<string | null>(null);
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminLabel, setNewAdminLabel] = useState('');
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminFeedback, setAdminFeedback] = useState<string | null>(null);
+  const [adminError, setAdminError] = useState<string | null>(null);
 
   useEffect(() => {
     setEnabled(profile.morningNotifyEnabled);
@@ -77,6 +98,46 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
         : 'ไม่สามารถแสดงการแจ้งเตือนบนอุปกรณ์นี้ได้'
     );
     window.setTimeout(() => setTestFeedback(null), 4000);
+  };
+
+  const handleAddAdminSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminError(null);
+    setAdminFeedback(null);
+    const normalized = newAdminEmail.trim().toLowerCase();
+    if (!normalized || !FIELD_LIMITS.ADMIN_EMAIL_REGEX.test(normalized)) {
+      setAdminError('กรุณาระบุอีเมล Google ที่ถูกต้อง (เช่น user@gmail.com)');
+      return;
+    }
+    if (normalized === ROOT_ADMIN_EMAIL) {
+      setAdminError('อีเมลนี้เป็นผู้ดูแลระบบหลักอยู่แล้ว');
+      return;
+    }
+    setAdminBusy(true);
+    try {
+      await onAddAdmin(
+        normalized,
+        newAdminLabel.trim().slice(0, FIELD_LIMITS.ADMIN_LABEL_MAX)
+      );
+      setNewAdminEmail('');
+      setNewAdminLabel('');
+      setAdminFeedback(`เพิ่มสิทธิ์ Admin ให้ ${normalized} แล้ว`);
+      window.setTimeout(() => setAdminFeedback(null), 3500);
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const handleRemoveAdmin = async (email: string) => {
+    setAdminError(null);
+    setAdminBusy(true);
+    try {
+      await onDeleteAdmin(email);
+      setAdminFeedback(`ถอนสิทธิ์ Admin ของ ${email} แล้ว`);
+      window.setTimeout(() => setAdminFeedback(null), 3500);
+    } finally {
+      setAdminBusy(false);
+    }
   };
 
   return (
@@ -247,6 +308,112 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
           <li>LINE_TARGET_ID = (Group ID หรือ User ID ปลายทาง)</li>
           <li>MORNING_WEBHOOK_URL = (หรือใช้ Webhook URL แทนได้)</li>
         </ul>
+      </div>
+
+      {/* Admin Access Management */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2 text-slate-900">
+          <ShieldCheck className="w-5 h-5 text-blue-900 shrink-0" />
+          <div>
+            <h3 className="text-base font-bold">สิทธิ์ผู้ดูแลระบบ (Google Sign-In)</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              ไม่มีระบบสมัครสมาชิก — ผู้ที่ไม่ได้อยู่ในรายชื่อนี้จะเปิดดูและคัดลอกข้อความได้อย่างเดียว
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                {ROOT_ADMIN_EMAIL}
+              </div>
+              <div className="text-[11px] text-blue-900 font-medium">
+                ผู้ดูแลระบบหลัก (Root Admin · ถาวร)
+              </div>
+            </div>
+            {currentUserEmail?.toLowerCase() === ROOT_ADMIN_EMAIL && (
+              <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
+                บัญชีปัจจุบัน
+              </span>
+            )}
+          </div>
+
+          {isRootAdmin &&
+            admins.map((admin) => (
+              <div
+                key={admin.email}
+                className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                    {admin.email}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {admin.label || 'ผู้ดูแลระบบร่วม'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={adminBusy}
+                  onClick={() => void handleRemoveAdmin(admin.email)}
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                  aria-label={`ลบสิทธิ์ ${admin.email}`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+        </div>
+
+        {isRootAdmin ? (
+          <form onSubmit={(e) => void handleAddAdminSubmit(e)} className="pt-2 border-t border-slate-200 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="sm:col-span-6">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  อีเมล Google ที่อนุญาตให้เป็น Admin
+                </label>
+                <input
+                  type="email"
+                  value={newAdminEmail}
+                  maxLength={FIELD_LIMITS.ADMIN_EMAIL_MAX}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  placeholder="example@gmail.com"
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  ตำแหน่ง / ชื่อเรียก (ถ้ามี)
+                </label>
+                <input
+                  type="text"
+                  value={newAdminLabel}
+                  maxLength={FIELD_LIMITS.ADMIN_LABEL_MAX}
+                  onChange={(e) => setNewAdminLabel(e.target.value)}
+                  placeholder="เช่น เลขาฯ ผจก."
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2 flex items-end">
+                <button
+                  type="submit"
+                  disabled={adminBusy}
+                  className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-900 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  เพิ่ม Admin
+                </button>
+              </div>
+            </div>
+            {adminError && <p className="text-xs font-medium text-rose-700">{adminError}</p>}
+            {adminFeedback && <p className="text-xs font-medium text-emerald-700">{adminFeedback}</p>}
+          </form>
+        ) : (
+          <p className="text-xs text-slate-500">
+            กำลังเข้าใช้งานด้วยบัญชี Admin: <strong className="text-slate-800">{currentUserEmail}</strong> (การเพิ่ม/ลบ Admin อื่นดำเนินการได้โดยผู้ดูแลระบบหลัก)
+          </p>
+        )}
       </div>
 
       {/* Shareable Read-Only Page URL */}

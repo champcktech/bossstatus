@@ -62,6 +62,16 @@ export interface WorkspaceSettingsDoc {
   updatedAt?: Timestamp;
 }
 
+export interface AdminUserDoc {
+  id: string;
+  workspaceId: string;
+  email: string;
+  label: string;
+  addedBy: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 // Validation limits synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const FIELD_LIMITS = {
   FIRST_NAME_MAX: 100,
@@ -76,9 +86,12 @@ export const FIELD_LIMITS = {
   MEETING_LOCATION_MAX: 150,
   MEETING_ATTENDEES_MAX: 200,
   MEETING_NOTE_MAX: 200,
+  ADMIN_EMAIL_MAX: 128,
+  ADMIN_LABEL_MAX: 100,
   MAX_ENTRIES: 30,
   TIME_REGEX: /^([01][0-9]|2[0-3]):[0-5][0-9]$/,
   DATE_REGEX: /^\d{4}-\d{2}-\d{2}$/,
+  ADMIN_EMAIL_REGEX: /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/,
 } as const;
 
 export const REMARK_PRESETS = [

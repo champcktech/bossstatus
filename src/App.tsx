@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   addDoc,
   collection,
@@ -20,6 +21,7 @@ import {
   Copy,
   Eye,
   Link2,
+  LogOut,
   Settings,
   Users,
   X,
@@ -32,7 +34,14 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReadOnlyViewer } from './components/ReadOnlyViewer';
 import { useMorningNotification } from './hooks/useMorningNotification';
-import { db, handleFirestoreError, OperationType } from './lib/firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  ROOT_ADMIN_EMAIL,
+} from './lib/firebase';
 import {
   formatLineMessage,
   formatThaiFullDate,
@@ -43,6 +52,7 @@ import {
   INITIAL_EXECUTIVES_SEED,
   sanitizeEntries,
   sanitizeMeetings,
+  type AdminUserDoc,
   type DailyMeetingsDoc,
   type DailyRosterDoc,
   type ExecutiveDoc,
@@ -65,8 +75,16 @@ function checkIsReadOnlyUrl(): boolean {
 
 export default function App() {
   const [isReadOnlyMode, setIsReadOnlyMode] = useState<boolean>(() => checkIsReadOnlyUrl());
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authChecking, setAuthChecking] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isRootAdmin, setIsRootAdmin] = useState(false);
+
   const [settings, setSettings] = useState<WorkspaceSettingsDoc | null>(null);
   const [executives, setExecutives] = useState<ExecutiveDoc[]>([]);
+  const [admins, setAdmins] = useState<AdminUserDoc[]>([]);
   const [rostersByDate, setRostersByDate] = useState<Record<string, DailyRosterDoc>>({});
   const [meetingsByDate, setMeetingsByDate] = useState<Record<string, DailyMeetingsDoc>>({});
   const [dataLoading, setDataLoading] = useState(true);
@@ -89,9 +107,65 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Bootstrap shared workspace settings & initial seed data on first load (editor mode only)
+  // Listen to Firebase Auth state (no public registration; Google Sign-In only)
   useEffect(() => {
-    if (isReadOnlyMode) return;
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      setCurrentUser(user);
+      setAuthReady(true);
+    });
+    return () => unsubAuth();
+  }, []);
+
+  // Verify Admin status against ROOT_ADMIN_EMAIL or /admins/{email}
+  useEffect(() => {
+    if (!authReady) return;
+    let cancelled = false;
+
+    const verifyAdmin = async () => {
+      if (!currentUser || !currentUser.email || !currentUser.emailVerified) {
+        setIsAdmin(false);
+        setIsRootAdmin(false);
+        setAuthChecking(false);
+        return;
+      }
+
+      const normalized = currentUser.email.trim().toLowerCase();
+      if (normalized === ROOT_ADMIN_EMAIL) {
+        setIsRootAdmin(true);
+        setIsAdmin(true);
+        setAuthChecking(false);
+        return;
+      }
+
+      setAuthChecking(true);
+      try {
+        const snap = await getDoc(doc(db, 'admins', normalized));
+        if (!cancelled) {
+          setIsRootAdmin(false);
+          setIsAdmin(snap.exists());
+        }
+      } catch {
+        if (!cancelled) {
+          setIsRootAdmin(false);
+          setIsAdmin(false);
+        }
+      } finally {
+        if (!cancelled) {
+          setAuthChecking(false);
+        }
+      }
+    };
+
+    void verifyAdmin();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, currentUser]);
+
+  // Bootstrap shared workspace settings & initial seed data on first load (verified Admin only)
+  useEffect(() => {
+    if (!isAdmin || isReadOnlyMode) return;
     let cancelled = false;
 
     const bootstrapWorkspace = async () => {
@@ -155,9 +229,9 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isReadOnlyMode]);
+  }, [isAdmin, isReadOnlyMode]);
 
-  // Attach real-time Firestore listeners immediately (no login required)
+  // Public read-only listeners (accessible by all visitors & admins)
   useEffect(() => {
     const settingsPath = `settings/${WORKSPACE_ID}`;
     const unsubSettings = onSnapshot(
@@ -170,26 +244,6 @@ export default function App() {
       },
       (error) => {
         handleFirestoreError(error, OperationType.GET, settingsPath);
-      }
-    );
-
-    const execPath = 'executives';
-    const execQuery = query(
-      collection(db, 'executives'),
-      where('workspaceId', '==', WORKSPACE_ID)
-    );
-    const unsubExec = onSnapshot(
-      execQuery,
-      (snap) => {
-        const list: ExecutiveDoc[] = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ExecutiveDoc, 'id'>),
-        }));
-        list.sort((a, b) => a.sortOrder - b.sortOrder);
-        setExecutives(list);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, execPath);
       }
     );
 
@@ -235,11 +289,73 @@ export default function App() {
 
     return () => {
       unsubSettings();
-      unsubExec();
       unsubRosters();
       unsubMeetings();
     };
   }, []);
+
+  // Admin-only listeners: Master Executives & Admin Allowlist
+  useEffect(() => {
+    if (!isAdmin) {
+      setExecutives([]);
+      return;
+    }
+
+    const execPath = 'executives';
+    const execQuery = query(
+      collection(db, 'executives'),
+      where('workspaceId', '==', WORKSPACE_ID)
+    );
+    const unsubExec = onSnapshot(
+      execQuery,
+      (snap) => {
+        const list: ExecutiveDoc[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ExecutiveDoc, 'id'>),
+        }));
+        list.sort((a, b) => a.sortOrder - b.sortOrder);
+        setExecutives(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, execPath);
+      }
+    );
+
+    return () => {
+      unsubExec();
+    };
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isRootAdmin) {
+      setAdmins([]);
+      return;
+    }
+
+    const adminsPath = 'admins';
+    const adminsQuery = query(
+      collection(db, 'admins'),
+      where('workspaceId', '==', WORKSPACE_ID)
+    );
+    const unsubAdmins = onSnapshot(
+      adminsQuery,
+      (snap) => {
+        const list: AdminUserDoc[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AdminUserDoc, 'id'>),
+        }));
+        list.sort((a, b) => a.email.localeCompare(b.email));
+        setAdmins(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, adminsPath);
+      }
+    );
+
+    return () => {
+      unsubAdmins();
+    };
+  }, [isRootAdmin]);
 
   const effectiveSettings: WorkspaceSettingsDoc = useMemo(
     () =>
@@ -481,6 +597,66 @@ export default function App() {
     }
   }, []);
 
+  const handleAddAdmin = useCallback(
+    async (email: string, label: string) => {
+      const normalized = email.trim().toLowerCase();
+      const path = `admins/${normalized}`;
+      const existing = admins.find((a) => a.email === normalized);
+      try {
+        if (existing) {
+          await updateDoc(doc(db, 'admins', normalized), {
+            label,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(doc(db, 'admins', normalized), {
+            workspaceId: WORKSPACE_ID,
+            email: normalized,
+            label,
+            addedBy: currentUser?.email?.trim().toLowerCase() ?? ROOT_ADMIN_EMAIL,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, path);
+      }
+    },
+    [admins, currentUser]
+  );
+
+  const handleDeleteAdmin = useCallback(async (email: string) => {
+    const normalized = email.trim().toLowerCase();
+    const path = `admins/${normalized}`;
+    try {
+      await deleteDoc(doc(db, 'admins', normalized));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  }, []);
+
+  const handleGoogleLogin = useCallback(async () => {
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      const code = (error as { code?: string })?.code ?? '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (code === 'auth/popup-blocked') {
+        setAuthError('เบราว์เซอร์บล็อกหน้าต่างเข้าสู่ระบบ Google กรุณาอนุญาตป๊อปอัปแล้วลองอีกครั้ง');
+      } else {
+        setAuthError('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่อีกครั้ง');
+      }
+    }
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    setAuthError(null);
+    await signOut(auth);
+  }, []);
+
   const handleSelectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
     const [y, m] = dateStr.split('-').map(Number);
@@ -495,6 +671,11 @@ export default function App() {
     setIsReadOnlyMode(true);
   };
 
+  const handleEnterAdminMode = () => {
+    window.history.pushState({}, '', '/');
+    setIsReadOnlyMode(false);
+  };
+
   const handleCopyReadOnlyLink = async () => {
     const viewUrl = `${window.location.origin}/view`;
     try {
@@ -506,7 +687,8 @@ export default function App() {
     }
   };
 
-  if (isReadOnlyMode) {
+  // Show Read-Only view for /view, unauthenticated visitors, and non-admin Google accounts
+  if (isReadOnlyMode || !isAdmin) {
     return (
       <ReadOnlyViewer
         viewYear={viewYear}
@@ -516,7 +698,14 @@ export default function App() {
         rostersByDate={rostersByDate}
         meetingsByDate={meetingsByDate}
         settings={effectiveSettings}
-        dataLoading={dataLoading && !settings}
+        dataLoading={(dataLoading && !settings) || !authReady}
+        userEmail={currentUser?.email ?? null}
+        isAdmin={isAdmin}
+        authChecking={authChecking}
+        authError={authError}
+        onGoogleLogin={handleGoogleLogin}
+        onLogout={handleLogout}
+        onEnterAdmin={handleEnterAdminMode}
         onChangeMonth={(y, m) => {
           setViewYear(y);
           setViewMonth(m);
@@ -588,7 +777,7 @@ export default function App() {
           </a>
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <PWAInstallButton />
           <button
             type="button"
@@ -598,7 +787,7 @@ export default function App() {
             {copiedViewLink ? (
               <>
                 <Check className="w-4 h-4 text-emerald-700" />
-                คัดลอกลิงก์ดูอย่างเดียวแล้ว
+                คัดลอกลิงก์แล้ว
               </>
             ) : (
               <>
@@ -631,11 +820,20 @@ export default function App() {
               </>
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            title={`ออกจากระบบ Admin (${currentUser?.email ?? ''})`}
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4 text-slate-600" />
+            ออกจากระบบ
+          </button>
         </div>
       </header>
 
       {/* Mobile Compact Top App Bar (56px) */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 flex items-center justify-between gap-3">
+      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 flex items-center justify-between gap-2">
         <span className="text-base font-bold text-slate-900 truncate">
           {activeTab === 'calendar'
             ? 'ปฏิทินปฏิบัติงาน'
@@ -645,19 +843,27 @@ export default function App() {
             ? 'รายชื่อผู้บริหาร'
             : 'แจ้งเตือน & ตั้งค่า'}
         </span>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <a
             href="/view"
             onClick={(e) => {
               e.preventDefault();
               handleOpenReadOnlyPage();
             }}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0"
+            className="min-h-[38px] inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0"
           >
             <Eye className="w-3.5 h-3.5 text-blue-900" />
             ดูอย่างเดียว
           </a>
           <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            aria-label="ออกจากระบบ Admin"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </header>
 
@@ -778,6 +984,11 @@ export default function App() {
                 profile={effectiveSettings}
                 permission={permission}
                 lastTriggeredDate={lastTriggeredDate}
+                currentUserEmail={currentUser?.email ?? null}
+                isRootAdmin={isRootAdmin}
+                admins={admins}
+                onAddAdmin={handleAddAdmin}
+                onDeleteAdmin={handleDeleteAdmin}
                 onRequestPermission={requestPermission}
                 onTriggerTest={triggerTestNotification}
                 onSaveSettings={handleUpdateSettings}
