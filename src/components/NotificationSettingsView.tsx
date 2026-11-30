@@ -468,33 +468,63 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
         </ul>
       </div>
 
-      {/* Shareable Read-Only Page URL */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-3">
-        <h3 className="text-base font-bold text-slate-900">ลิงก์สำหรับเปิดดูอย่างเดียว (Read-Only)</h3>
-        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-          ใช้ลิงก์นี้ส่งให้ผู้บริหารหรือเจ้าหน้าที่เปิดดูปฏิทินและตารางปฏิบัติงานอย่างเดียวโดยไม่สามารถแก้ไขหรือลบข้อมูลได้:
-        </p>
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="text"
-            readOnly
-            value={typeof window !== 'undefined' ? `${window.location.origin}/view` : '/view'}
-            onClick={(e) => (e.target as HTMLInputElement).select()}
-            className="flex-1 min-h-[42px] rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-800 focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              if (typeof window !== 'undefined') {
-                void navigator.clipboard.writeText(`${window.location.origin}/view`);
-                setFeedback('คัดลอกลิงก์หน้าดูอย่างเดียวแล้ว');
-                window.setTimeout(() => setFeedback(null), 3000);
-              }
-            }}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
-          >
-            คัดลอกลิงก์
-          </button>
+      {/* Shareable Read-Only Page URLs */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">ลิงก์สำหรับเปิดดูอย่างเดียว (แยกหน้าแสดงผล)</h3>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mt-0.5">
+            ลิงก์ที่แนบในข้อความ LINE จะแยกหน้าแสดงผลระหว่างการปฏิบัติงานและตารางการประชุมโดยอัตโนมัติ (ไม่สามารถแก้ไขข้อมูลได้):
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          {[
+            {
+              label: '1. หน้าดูการปฏิบัติงานผู้บริหารอย่างเดียว (แนบใน LINE ปฏิบัติงาน)',
+              path: '/view/roster',
+              feedbackText: 'คัดลอกลิงก์หน้าการปฏิบัติงานแล้ว',
+            },
+            {
+              label: '2. หน้าดูตารางการประชุมอย่างเดียว (แนบใน LINE ประชุม)',
+              path: '/view/meetings',
+              feedbackText: 'คัดลอกลิงก์หน้าตารางประชุมแล้ว',
+            },
+            {
+              label: '3. หน้ารวมทั้ง 2 ตาราง (ดูได้ทั้งปฏิบัติงานและประชุม)',
+              path: '/view',
+              feedbackText: 'คัดลอกลิงก์หน้ารวมแล้ว',
+            },
+          ].map((item) => {
+            const fullUrl =
+              typeof window !== 'undefined' ? `${window.location.origin}${item.path}` : item.path;
+            return (
+              <div key={item.path} className="space-y-1">
+                <span className="block text-xs font-medium text-slate-700">{item.label}</span>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={fullUrl}
+                    onClick={(e) => (e.target as HTMLInputElement).select()}
+                    className="flex-1 min-h-[42px] rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-800 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof window !== 'undefined') {
+                        void navigator.clipboard.writeText(fullUrl);
+                        setFeedback(item.feedbackText);
+                        window.setTimeout(() => setFeedback(null), 3000);
+                      }
+                    }}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
+                  >
+                    คัดลอกลิงก์
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

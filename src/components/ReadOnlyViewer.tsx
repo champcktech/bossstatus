@@ -42,6 +42,7 @@ interface ReadOnlyViewerProps {
   attachmentsByDate: Record<string, AttachmentDoc[]>;
   settings: WorkspaceSettingsDoc;
   dataLoading: boolean;
+  lockedSection?: SectionTab | null;
   userEmail?: string | null;
   isAdmin?: boolean;
   authChecking?: boolean;
@@ -67,6 +68,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
   attachmentsByDate,
   settings,
   dataLoading,
+  lockedSection = null,
   userEmail = null,
   isAdmin = false,
   authChecking = false,
@@ -78,11 +80,13 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
   onChangeMonth,
   onSelectDate,
 }) => {
-  const [sectionTab, setSectionTab] = useState<SectionTab>('roster');
+  const [sectionTab, setSectionTab] = useState<SectionTab>(lockedSection ?? 'roster');
   const [panelTab, setPanelTab] = useState<ViewTab>('table');
   const [copiedDateFeedback, setCopiedDateFeedback] = useState<string | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [imageFeedback, setImageFeedback] = useState<string | null>(null);
+
+  const activeSection: SectionTab = lockedSection ?? sectionTab;
 
   const selectedRoster = rostersByDate[selectedDate];
   const entries = selectedRoster?.entries ?? [];
@@ -107,9 +111,9 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
     settings.lineFooter
   );
 
-  const activeLineText = sectionTab === 'roster' ? rosterLineText : meetingLineText;
+  const activeLineText = activeSection === 'roster' ? rosterLineText : meetingLineText;
 
-  const handleCopyText = async (dateStr: string, targetSection: SectionTab = sectionTab) => {
+  const handleCopyText = async (dateStr: string, targetSection: SectionTab = activeSection) => {
     const targetText =
       targetSection === 'roster'
         ? formatLineMessage(
@@ -145,7 +149,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
 
   const handleCopyImage = async () => {
     const blob =
-      sectionTab === 'roster'
+      activeSection === 'roster'
         ? await renderRosterTablePngBlob(selectedDate, sanitizeEntries(entries))
         : await renderMeetingsTablePngBlob(selectedDate, sanitizeMeetings(meetings));
     if (!blob) return;
@@ -162,7 +166,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${sectionTab === 'roster' ? 'roster' : 'meetings'}-${selectedDate}.png`;
+    a.download = `${activeSection === 'roster' ? 'roster' : 'meetings'}-${selectedDate}.png`;
     a.click();
     URL.revokeObjectURL(url);
     setImageFeedback('ดาวน์โหลดรูปตาราง PNG แล้ว');
@@ -171,32 +175,44 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
 
   const handleDownloadImage = async () => {
     const blob =
-      sectionTab === 'roster'
+      activeSection === 'roster'
         ? await renderRosterTablePngBlob(selectedDate, sanitizeEntries(entries))
         : await renderMeetingsTablePngBlob(selectedDate, sanitizeMeetings(meetings));
     if (!blob) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${sectionTab === 'roster' ? 'roster' : 'meetings'}-${selectedDate}.png`;
+    a.download = `${activeSection === 'roster' ? 'roster' : 'meetings'}-${selectedDate}.png`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const lineShareUrl = `https://line.me/R/share?text=${encodeURIComponent(activeLineText)}`;
-  const hasActiveItems = sectionTab === 'roster' ? entries.length > 0 : meetings.length > 0;
+  const hasActiveItems = activeSection === 'roster' ? entries.length > 0 : meetings.length > 0;
+  const pageTitle =
+    lockedSection === 'meetings'
+      ? 'ตารางกำหนดการประชุม'
+      : lockedSection === 'roster'
+      ? 'ตารางการปฏิบัติงานผู้บริหาร'
+      : 'ปฏิทินปฏิบัติงานผู้บริหาร';
+  const pageSubtitle =
+    lockedSection === 'meetings'
+      ? 'หน้าแสดงผลตารางการประชุมอย่างเดียว · อัปเดตข้อมูลอัตโนมัติ'
+      : lockedSection === 'roster'
+      ? 'หน้าแสดงผลการปฏิบัติงานอย่างเดียว · อัปเดตข้อมูลอัตโนมัติ'
+      : 'หน้าแสดงผลอย่างเดียว · อัปเดตข้อมูลอัตโนมัติ';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 pb-10">
       {/* Desktop Top Bar (3-zone contract) */}
       <header className="hidden lg:flex items-center justify-between gap-8 px-8 h-16 bg-white border-b border-slate-200 sticky top-0 z-30">
         <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-          ปฏิทินปฏิบัติงานผู้บริหาร
+          {pageTitle}
         </span>
 
         <div className="flex items-center gap-2 text-sm text-slate-500 whitespace-nowrap">
           <Eye className="w-4 h-4 text-blue-900 shrink-0" />
-          <span>หน้าแสดงผลอย่างเดียว · อัปเดตข้อมูลอัตโนมัติ</span>
+          <span>{pageSubtitle}</span>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
@@ -229,7 +245,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
           )}
           <button
             type="button"
-            onClick={() => void handleCopyText(todayISO, 'roster')}
+            onClick={() => void handleCopyText(todayISO, lockedSection ?? 'roster')}
             className="min-h-[40px] inline-flex items-center gap-2 rounded-lg bg-[#06C755] px-4 py-2 text-xs font-semibold text-white hover:bg-[#05B34C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {copiedDateFeedback === todayISO ? (
@@ -240,7 +256,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
             ) : (
               <>
                 <Copy className="w-4 h-4" />
-                คัดลอกวันนี้ลง LINE
+                {lockedSection === 'meetings' ? 'คัดลอกประชุมวันนี้ลง LINE' : 'คัดลอกวันนี้ลง LINE'}
               </>
             )}
           </button>
@@ -252,7 +268,11 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           <Eye className="w-4 h-4 text-blue-900 shrink-0" />
           <span className="text-sm font-bold text-slate-900 truncate">
-            ปฏิทินปฏิบัติงาน (ดูอย่างเดียว)
+            {lockedSection === 'meetings'
+              ? 'ตารางกำหนดการประชุม'
+              : lockedSection === 'roster'
+              ? 'การปฏิบัติงานผู้บริหาร'
+              : 'ปฏิทินปฏิบัติงาน (ดูอย่างเดียว)'}
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -372,8 +392,9 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                 copiedDateFeedback={copiedDateFeedback}
                 onChangeMonth={onChangeMonth}
                 onSelectDate={onSelectDate}
-                onQuickCopyDate={(dateStr) => void handleCopyText(dateStr, 'roster')}
+                onQuickCopyDate={(dateStr) => void handleCopyText(dateStr, activeSection)}
                 readOnly
+                sectionMode={lockedSection ?? 'all'}
               />
             </div>
 
@@ -384,37 +405,48 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                     {formatThaiFullDate(selectedDate)}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                    {entries.length > 0
-                      ? `ผู้บริหาร ${entries.length} ท่าน (มา ${workingCount})`
-                      : 'ยังไม่มีข้อมูลผู้บริหาร'}
-                    {` · ประชุม ${meetings.length} วาระ`}
+                    {lockedSection === 'roster'
+                      ? entries.length > 0
+                        ? `การปฏิบัติงาน · ผู้บริหาร ${entries.length} ท่าน (มา ${workingCount})`
+                        : 'การปฏิบัติงาน · ยังไม่มีข้อมูลผู้บริหาร'
+                      : lockedSection === 'meetings'
+                      ? meetings.length > 0
+                        ? `ตารางการประชุม · ${meetings.length} วาระ`
+                        : 'ตารางการประชุม · ยังไม่มีกำหนดการประชุม'
+                      : `${
+                          entries.length > 0
+                            ? `ผู้บริหาร ${entries.length} ท่าน (มา ${workingCount})`
+                            : 'ยังไม่มีข้อมูลผู้บริหาร'
+                        } · ประชุม ${meetings.length} วาระ`}
                   </p>
 
-                  {/* Top-level Section Tabs: Roster vs Meetings */}
-                  <div className="mt-3 grid grid-cols-2 gap-1.5 border-b border-slate-200 -mb-4">
-                    <button
-                      type="button"
-                      onClick={() => setSectionTab('roster')}
-                      className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
-                        sectionTab === 'roster'
-                          ? 'border-blue-900 text-blue-900'
-                          : 'border-transparent text-slate-500 hover:text-slate-900'
-                      }`}
-                    >
-                      การปฏิบัติงาน ({entries.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSectionTab('meetings')}
-                      className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
-                        sectionTab === 'meetings'
-                          ? 'border-indigo-700 text-indigo-800'
-                          : 'border-transparent text-slate-500 hover:text-slate-900'
-                      }`}
-                    >
-                      ตารางประชุม ({meetings.length})
-                    </button>
-                  </div>
+                  {/* Top-level Section Tabs: shown only in combined /view mode */}
+                  {lockedSection === null && (
+                    <div className="mt-3 grid grid-cols-2 gap-1.5 border-b border-slate-200 -mb-4">
+                      <button
+                        type="button"
+                        onClick={() => setSectionTab('roster')}
+                        className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                          activeSection === 'roster'
+                            ? 'border-blue-900 text-blue-900'
+                            : 'border-transparent text-slate-500 hover:text-slate-900'
+                        }`}
+                      >
+                        การปฏิบัติงาน ({entries.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSectionTab('meetings')}
+                        className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                          activeSection === 'meetings'
+                            ? 'border-indigo-700 text-indigo-800'
+                            : 'border-transparent text-slate-500 hover:text-slate-900'
+                        }`}
+                      >
+                        ตารางประชุม ({meetings.length})
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* View Mode Tabs */}
@@ -448,7 +480,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                 <div className="p-4 sm:p-6 space-y-4">
                   {panelTab === 'table' ? (
                     <>
-                      {sectionTab === 'roster' ? (
+                      {activeSection === 'roster' ? (
                         <div className="overflow-x-auto">
                           <table className="w-full border-collapse border border-slate-900 text-xs sm:text-sm text-center">
                             <thead>
@@ -558,7 +590,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                         </div>
                       )}
 
-                      {sectionTab === 'roster' && dayNote.trim() && (
+                      {activeSection === 'roster' && dayNote.trim() && (
                         <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
                           <span className="font-semibold text-slate-900">หมายเหตุเพิ่มเติม: </span>
                           {dayNote}
@@ -592,7 +624,7 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
 
                       <AttachmentsSection
                         date={selectedDate}
-                        section={sectionTab}
+                        section={activeSection}
                         attachments={attachmentsByDate[selectedDate] ?? []}
                         readOnly
                       />
@@ -629,11 +661,11 @@ export const ReadOnlyViewer: React.FC<ReadOnlyViewerProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => void handleCopyText(selectedDate, sectionTab)}
+                      onClick={() => void handleCopyText(selectedDate, activeSection)}
                       className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#06C755] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#05B34C] transition-colors cursor-pointer"
                     >
                       <Copy className="w-4 h-4" />
-                      {sectionTab === 'roster'
+                      {activeSection === 'roster'
                         ? 'คัดลอกข้อมูลปฏิบัติงานลง LINE'
                         : 'คัดลอกตารางประชุมลง LINE'}
                     </button>

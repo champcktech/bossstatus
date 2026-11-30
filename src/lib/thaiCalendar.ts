@@ -131,6 +131,8 @@ export function getMonthGridCells(year: number, monthIndex: number): CalendarCel
 }
 
 export const PUBLIC_VIEW_URL = 'https://bossstatus.vercel.app/view';
+export const PUBLIC_ROSTER_VIEW_URL = 'https://bossstatus.vercel.app/view/roster';
+export const PUBLIC_MEETINGS_VIEW_URL = 'https://bossstatus.vercel.app/view/meetings';
 
 export function getRemarkIcon(remark: string): string {
   const r = remark.trim();
@@ -166,8 +168,8 @@ export function formatLineMessage(
   const thaiDate = formatThaiFullDate(dateStr);
   const cleanHeader = header.trim();
   const cleanFooter = footer.trim();
-  const hasViewUrlInFooter = cleanFooter.includes('bossstatus.vercel.app/view');
-  const viewLinkLine = hasViewUrlInFooter ? '' : `🔗 ดูปฏิทิน: ${PUBLIC_VIEW_URL}`;
+  const hasViewUrlInFooter = cleanFooter.includes('bossstatus.vercel.app/view/roster');
+  const viewLinkLine = hasViewUrlInFooter ? '' : `🔗 ดูตารางปฏิบัติงาน: ${PUBLIC_ROSTER_VIEW_URL}`;
 
   if (entries.length === 0) {
     return [cleanHeader, `📅 ${thaiDate}`, 'ℹ️ ยังไม่มีข้อมูลการปฏิบัติงาน', cleanFooter, viewLinkLine]
@@ -330,8 +332,8 @@ export function formatMeetingLineMessage(
 ): string {
   const thaiDate = formatThaiFullDate(dateStr);
   const cleanFooter = footer.trim();
-  const hasViewUrlInFooter = cleanFooter.includes('bossstatus.vercel.app/view');
-  const viewLinkLine = hasViewUrlInFooter ? '' : `🔗 ดูปฏิทิน: ${PUBLIC_VIEW_URL}`;
+  const hasViewUrlInFooter = cleanFooter.includes('bossstatus.vercel.app/view/meetings');
+  const viewLinkLine = hasViewUrlInFooter ? '' : `🔗 ดูตารางประชุม: ${PUBLIC_MEETINGS_VIEW_URL}`;
 
   if (meetings.length === 0) {
     return ['🗓️ กำหนดการประชุม', `📅 ${thaiDate}`, 'ℹ️ ไม่มีกำหนดการประชุมในวันนี้', cleanFooter, viewLinkLine]

@@ -80,15 +80,39 @@ type ActiveTab = 'calendar' | 'daily' | 'executives' | 'settings';
 
 const WORKSPACE_ID = 'default';
 
-function checkIsReadOnlyUrl(): boolean {
-  if (typeof window === 'undefined') return false;
-  const path = window.location.pathname;
+function parseReadOnlyRoute(): {
+  isReadOnly: boolean;
+  lockedSection: 'roster' | 'meetings' | null;
+} {
+  if (typeof window === 'undefined') {
+    return { isReadOnly: false, lockedSection: null };
+  }
+  const path = window.location.pathname.replace(/\/+$/, '');
   const params = new URLSearchParams(window.location.search);
-  return path === '/view' || path.startsWith('/view/') || params.get('mode') === 'view';
+  const sectionParam = params.get('section');
+
+  if (path === '/view/roster' || path === '/roster') {
+    return { isReadOnly: true, lockedSection: 'roster' };
+  }
+  if (path === '/view/meetings' || path === '/meetings') {
+    return { isReadOnly: true, lockedSection: 'meetings' };
+  }
+  if (path === '/view' || path.startsWith('/view/') || params.get('mode') === 'view') {
+    return {
+      isReadOnly: true,
+      lockedSection:
+        sectionParam === 'roster' || sectionParam === 'meetings' ? sectionParam : null,
+    };
+  }
+  return { isReadOnly: false, lockedSection: null };
 }
 
 export default function App() {
-  const [isReadOnlyMode, setIsReadOnlyMode] = useState<boolean>(() => checkIsReadOnlyUrl());
+  const [initialRoute] = useState(() => parseReadOnlyRoute());
+  const [isReadOnlyMode, setIsReadOnlyMode] = useState<boolean>(initialRoute.isReadOnly);
+  const [lockedViewSection, setLockedViewSection] = useState<'roster' | 'meetings' | null>(
+    initialRoute.lockedSection
+  );
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authChecking, setAuthChecking] = useState(false);
@@ -120,7 +144,9 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      setIsReadOnlyMode(checkIsReadOnlyUrl());
+      const next = parseReadOnlyRoute();
+      setIsReadOnlyMode(next.isReadOnly);
+      setLockedViewSection(next.lockedSection);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -754,15 +780,17 @@ export default function App() {
         .toLowerCase();
 
       if (signedEmail === ROOT_ADMIN_EMAIL) {
-        if (typeof window !== 'undefined' && checkIsReadOnlyUrl()) {
+        if (typeof window !== 'undefined' && parseReadOnlyRoute().isReadOnly) {
           window.history.pushState({}, '', '/');
           setIsReadOnlyMode(false);
+          setLockedViewSection(null);
         }
       } else if (signedEmail && cred.user.emailVerified) {
         const snap = await getDoc(doc(db, 'admins', signedEmail));
-        if (snap.exists() && typeof window !== 'undefined' && checkIsReadOnlyUrl()) {
+        if (snap.exists() && typeof window !== 'undefined' && parseReadOnlyRoute().isReadOnly) {
           window.history.pushState({}, '', '/');
           setIsReadOnlyMode(false);
+          setLockedViewSection(null);
         }
       }
     } catch (error) {
@@ -827,14 +855,18 @@ export default function App() {
     }
   };
 
-  const handleOpenReadOnlyPage = () => {
-    window.history.pushState({}, '', '/view');
+  const handleOpenReadOnlyPage = (section: 'roster' | 'meetings' | null = null) => {
+    const targetPath =
+      section === 'roster' ? '/view/roster' : section === 'meetings' ? '/view/meetings' : '/view';
+    window.history.pushState({}, '', targetPath);
     setIsReadOnlyMode(true);
+    setLockedViewSection(section);
   };
 
   const handleEnterAdminMode = () => {
     window.history.pushState({}, '', '/');
     setIsReadOnlyMode(false);
+    setLockedViewSection(null);
   };
 
   const handleCopyReadOnlyLink = async () => {
@@ -844,11 +876,11 @@ export default function App() {
       setCopiedViewLink(true);
       window.setTimeout(() => setCopiedViewLink(false), 2500);
     } catch {
-      handleOpenReadOnlyPage();
+      handleOpenReadOnlyPage(null);
     }
   };
 
-  // Show Read-Only view for /view, unauthenticated visitors, and unauthorized Google accounts
+  // Show Read-Only view for /view, /view/roster, /view/meetings, unauthenticated visitors, and unauthorized Google accounts
   if (isReadOnlyMode || !canEditDaily) {
     return (
       <ReadOnlyViewer
@@ -861,6 +893,7 @@ export default function App() {
         attachmentsByDate={attachmentsByDate}
         settings={effectiveSettings}
         dataLoading={(dataLoading && !settings) || !authReady}
+        lockedSection={lockedViewSection}
         userEmail={currentUser?.email ?? currentUser?.providerData?.[0]?.email ?? null}
         isAdmin={canEditDaily}
         authChecking={authChecking}

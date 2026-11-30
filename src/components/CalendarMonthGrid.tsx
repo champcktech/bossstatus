@@ -20,6 +20,7 @@ interface CalendarMonthGridProps {
   onSelectDate: (dateStr: string) => void;
   onQuickCopyDate: (dateStr: string) => void;
   readOnly?: boolean;
+  sectionMode?: 'all' | 'roster' | 'meetings';
 }
 
 export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
@@ -35,6 +36,7 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   onSelectDate,
   onQuickCopyDate,
   readOnly = false,
+  sectionMode = 'all',
 }) => {
   const cells = getMonthGridCells(viewYear, viewMonth);
 
@@ -61,9 +63,14 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   };
 
   const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-`;
-  const recordedDaysInMonth = Object.keys(rostersByDate).filter(
-    (d) => d.startsWith(monthPrefix) && rostersByDate[d].entries.length > 0
-  ).length;
+  const recordedDaysInMonth =
+    sectionMode === 'meetings'
+      ? Object.keys(meetingsByDate).filter(
+          (d) => d.startsWith(monthPrefix) && meetingsByDate[d].meetings.length > 0
+        ).length
+      : Object.keys(rostersByDate).filter(
+          (d) => d.startsWith(monthPrefix) && rostersByDate[d].entries.length > 0
+        ).length;
 
   return (
     <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
@@ -74,8 +81,12 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
             {formatThaiMonthYear(viewYear, viewMonth)}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-            {readOnly
+            {sectionMode === 'meetings'
+              ? `มีกำหนดการประชุม ${recordedDaysInMonth} วันในเดือนนี้ · แตะวันที่เพื่อดูตารางการประชุม`
+              : sectionMode === 'roster'
               ? `บันทึกแล้ว ${recordedDaysInMonth} วันในเดือนนี้ · แตะวันที่เพื่อดูตารางการปฏิบัติงาน`
+              : readOnly
+              ? `บันทึกแล้ว ${recordedDaysInMonth} วันในเดือนนี้ · แตะวันที่เพื่อดูข้อมูล`
               : `บันทึกแล้ว ${recordedDaysInMonth} วันในเดือนนี้ · แตะวันที่เพื่อลงข้อมูลหรือคัดลอกลง LINE`}
           </p>
         </div>
@@ -130,15 +141,22 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
         {cells.map((cell) => {
           const roster = rostersByDate[cell.dateStr];
           const meetingDoc = meetingsByDate[cell.dateStr];
-          const attachmentCount = attachmentsByDate[cell.dateStr]?.length ?? 0;
-          const entryCount = roster?.entries.length ?? 0;
-          const meetingCount = meetingDoc?.meetings.length ?? 0;
+          const dayAttachments = attachmentsByDate[cell.dateStr] ?? [];
+          const attachmentCount =
+            sectionMode === 'all'
+              ? dayAttachments.length
+              : dayAttachments.filter((a) => a.section === sectionMode).length;
+          const entryCount = sectionMode === 'meetings' ? 0 : (roster?.entries.length ?? 0);
+          const meetingCount = sectionMode === 'roster' ? 0 : (meetingDoc?.meetings.length ?? 0);
           const workingCount =
             roster?.entries.filter((e) => e.remark.includes('มาปฏิบัติงาน')).length ?? 0;
           const otherCount = entryCount - workingCount;
           const isSelected = cell.dateStr === selectedDate;
           const isToday = cell.dateStr === todayISO;
-          const isCopiedToLine = Boolean(roster?.copiedToLineAt);
+          const isCopiedToLine =
+            sectionMode === 'meetings'
+              ? Boolean(meetingDoc?.copiedToLineAt)
+              : Boolean(roster?.copiedToLineAt);
           const isJustCopied = copiedDateFeedback === cell.dateStr;
 
           return (
@@ -178,7 +196,7 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
                   {cell.dayNumber}
                 </span>
 
-                {entryCount > 0 && (
+                {(entryCount > 0 || meetingCount > 0) && (
                   <button
                     type="button"
                     onClick={(e) => {
